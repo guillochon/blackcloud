@@ -22,7 +22,7 @@ L* = 2000 L☉ and R = 220 AU, which gives T_out = 177 K. The comm band is 285�
 |---|---|
 | Irreversible bit rate, L/(kT ln2) | 4.5 × 10⁵⁰ bit/s (entropy bound 5.6 × 10⁵⁰) |
 | Areal mass of 1 M⊕ spread over the shell | 0.44 g/m² |
-| Thermal time constant of that layer | ≤ 0.36 s (Dulong–Petit bound), so IR tracks dissipation instantly |
+| Thermal time constant of that layer | ≤ 0.36 s (Dulong–Petit bound). Heat takes far longer to leave the whole shell: 4.6 d on average |
 | Light-crossing time, 2R/c | 2.54 d |
 
 ## Results
@@ -33,7 +33,7 @@ L* = 2000 L☉ and R = 220 AU, which gives T_out = 177 K. The comm band is 285�
 - Even with the backbone, the global bandwidth is only about 10⁻⁸ of the local bit rate. The cloud behaves less like one computer and more like 10⁸-way loosely coupled cells. A globally coherent step takes days.
 
 ### 2. Waste heat can't show what the cloud is computing
-- Starlight in equals IR out, and the thermal time constant is at most 0.36 s. Thermal emission therefore follows the absorbed starlight whether nodes are busy or idle. Bolometric IR is set by the star, not by the workload.
+- Starlight in equals IR out, whether nodes are busy or idle. The shell is opaque to its own infrared, so heat can cross the cavity several times before it escapes, after 4.6 d on average (`thermo.heat_escape`, `cells.json → gradient`). The 400 d Mira cycle keeps 99% of its amplitude, but changes over 5–13 d keep only 44–48%. If the heat is released where starlight is absorbed, the mean delay is 6.8 d and those changes keep 17–28%. Bolometric IR is set by the star, not by the workload.
 - **Corrects the earlier "unnaturally narrow blackbody" test.** Once natural dust has a ν^β emissivity (β = 1), its mid-IR SED is about as narrow as a single-T blackbody with the same peak: 0.51–0.58 dex against 0.54 dex (fig 1). The robust discriminant is the **sub-mm spectral index**. A gray engineered shell gives α₄₅₀–₈₅₀ ≈ 1.9, while natural dust gives α ≈ 2.6–2.9. That test assumes the structure is gray at sub-mm wavelengths, which a thin carbon layer generally isn't unless it is engineered to be. The alternative is spectral features such as SiC at 11.3 µm or silicate at 10 µm.
 - The time-domain discriminant from the StarSETI angle holds only for one design (fig 2). A passive engineered shell (T ∝ L^¼) varies chromatically, almost exactly like a natural envelope: d ln F/d ln L = 1.69 vs. 1.49 at 12 µm, and 0.95 vs. 0.96 at 22 µm. A **thermostatted** shell, which holds T fixed for device reliability and modulates its radiating area instead, varies **achromatically**. Its color stays constant while W4 swings by ±0.4 mag, which no passively heated dust does. No design can buffer the Mira cycle thermally: smoothing ±40% of L over 200 days would need ΔT of about 10⁹ K across an Earth mass.
 
@@ -47,7 +47,7 @@ L* = 2000 L☉ and R = 220 AU, which gives T_out = 177 K. The comm band is 285�
 - A single broadcast wave shows up in the comm band as a burst lasting about 8–13 days over the mesh, or about 2.3–4.8 days with a backbone of 24 hubs at the vertices of a snub cube (fig 5). Its shape depends on where the wave starts relative to our line of sight. Bursts longer than R/c but shorter than the Mira period form a time-domain window that only computation fills. Natural envelopes have nothing that varies coherently on day timescales across 10 GHz.
 
 ### 5. Computing cells (`blackcloud/cells.py`, `python run_cells.py` → figs 6 and 8–11, `cells.json`)
-- Suppose nodes intercept starlight with radial optical depth τ (5.3 for 99.5% covering), carry one Fresnel-matched aperture per lattice neighbor, and use links of fractional bandwidth f_B. Then a region balances its volume compute against its surface bandwidth at **ℓ_cell = 2τ f_B c kT ln2 / (β F λ²)**. This is independent of the lattice and of the shell thickness. β is the number of bits exchanged with the outside per bit-op, for a workload without locality, and F is the absorbed flux.
+- Suppose nodes intercept starlight with radial optical depth τ (5.3 for 99.5% covering), carry one Fresnel-matched aperture per lattice neighbor, and use links of fractional bandwidth f_B. Then a region balances its compute against the bandwidth across its middle at **ℓ_cell = 2τ f_B c kT ln2 / (β F λ²)**. This is independent of the lattice and of the shell thickness. β is the number of bits sent per bit-op by a workload without locality, which spreads its traffic evenly over the region, and F is the absorbed flux.
 - This size is an upper bound from a cut through the lattice. Traffic spread evenly over a cell takes 0.79 ℓ_cell/d hops on average (7.9 at 10 nodes across), and every hop is charged to the 1% link-power budget. An isolated cell can route such traffic up to 0.7–0.9 ℓ_cell (`cells.json → routing`).
 - The covering law 1 − e^(−τ) assumes that nodes sit about five node radii (15 cm) off their lattice points. A perfect lattice would let 4.3% of the starlight through instead of 0.5% (`cells.json → covering`).
 - A bit operation is defined as the erasure of one full bit, at kT ln2.
@@ -72,7 +72,7 @@ L* = 2000 L☉ and R = 220 AU, which gives T_out = 177 K. The comm band is 285�
 4. Monitor that band over days to weeks for bursts between R/c and the Mira period. In the mid-IR, look for achromatic variability across the Mira cycle using two-band MIRI or ground N/Q-band monitoring.
 
 ## Caveats (it's a toy)
-- The shell is one thin, spherically symmetric, isothermal layer. There is no Matryoshka layering, clumping or partial covering beyond a single covering fraction.
+- The shell is one thin, spherically symmetric, isothermal layer. A gray correction for the temperature gradient (`thermo.gray_profile`, `cells.json → gradient`) gives 225 K inside and 149 K outside and lowers the computing rate by 13% if computing is spread evenly over the depth. If each layer computes with the starlight it absorbs, the rate falls by 27%. There is no Matryoshka layering, clumping or partial covering beyond a single covering fraction.
 - The natural-envelope comparison is optically thin with a single β. Optically thick natural shells broaden the SED further and also approach a sub-mm slope of 2, so the slope test needs the flux or the resolved size as well.
 - The link model idealises nodes as apertures with Friis/Fresnel scaling, sets the noise floor to T_cloud, and charges about 1 kT ln2 per relay. Reversible or ballistic relaying would change the energy numbers but not the latencies.
 - The sensitivities in `observe.SENSITIVITY_JY` are order-of-magnitude only.

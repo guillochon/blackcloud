@@ -14,8 +14,8 @@ Design assumptions (all optional knobs):
 Consequences derived here:
   * node spacing   d = kappa^(3/2) sqrt(z lambda dR / (4 tau phi))
   * bisection bandwidth per unit area   sigma_b = phi tau f_B c / (dR lambda^2)   (lattice-free but for phi)
-  * bandwidth-balanced (Rent) cell size, where a region's boundary bandwidth equals
-    beta times the bit operations inside it:
+  * bandwidth-balanced cell size.  Every node sends beta bits per bit operation, spread evenly over
+    the region, so half of the traffic crosses the plane that bisects it, l^2 sigma_b = beta cdot l^3 / 2:
         l_cell = 2 tau f_B c kT ln2 / (beta F lambda^2),   F = absorbed flux per area
     which depends on neither the lattice nor the shell thickness.  This is a cut bound:
     route_all_to_all shows how close all-to-all traffic can come to it.

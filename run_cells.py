@@ -131,6 +131,39 @@ res['covering'] = dict(node_radius_m=float(r_node), poisson=float(np.exp(-p.tau)
                        escape_by_scatter_in_radii=escapes)
 print('routing', res['routing']); print('covering', res['covering'])
 
+# Correction for the temperature gradient of the opaque shell, with the computing spread evenly over
+# its depth (as in the isothermal design) or done where the starlight is absorbed
+nu_ir = np.logspace(10.8, 14.6, 3000)
+wien_iso = c / nu_ir[np.argmax(nu_ir * thermo.Lnu_shell(nu_ir, p.T_out, p.R_out))]
+at = lambda lam, s: np.interp(np.log(c / lam), np.log(nu_ir), np.log(s))
+res['gradient'] = {}
+for source in ('even', 'starlight'):
+    delay, T_walk = thermo.heat_escape(p.R_out, opt['dR'], p.tau, source)
+    keep = lambda P_d: np.exp(2j * np.pi * delay / 86400 / P_d).mean()
+    x, t, q, flux = thermo.gray_profile(p.tau, source)
+    T_bins = (t.reshape(20, -1) ** 4).mean(1) ** 0.25
+    rate = q * p.tau / t                                          # bit-operation density / isothermal mean
+    s0, s1 = (thermo.Lnu_gradient(nu_ir, f * p.T_out * t, x, p.tau, p.R_out) for f in (1, 1.01))
+    peak = c / nu_ir[np.argmax(nu_ir * s0)]
+    resp = lambda lam: float((at(lam, s1) - at(lam, s0)) / (4 * np.log(1.01)))
+    iso = thermo.Lnu_shell(nu_ir, p.T_out, p.R_out)
+    res['gradient'][source] = dict(
+        T_inner_K=float(p.T_out * t[0]), T_outer_K=float(p.T_out * t[-1]), flux_out=flux,
+        walk_vs_equation_max=float(np.abs(T_walk / T_bins - 1).max()),
+        compute_ratio=float(rate.mean()), l_cell_inner_km=float(opt['l_cell'] / 1e3 / rate[0]),
+        l_cell_outer_km=float(opt['l_cell'] / 1e3 / rate[-1]),
+        peak_um=float(peak * 1e6), peak_iso_um=float(wien_iso * 1e6),
+        alpha_450_850=float((at(450e-6, s0) - at(850e-6, s0)) / np.log(850 / 450)),
+        flux_ratio_12um=float(np.exp(at(12e-6, s0) - at(12e-6, iso))),
+        flux_ratio_22um=float(np.exp(at(22e-6, s0) - at(22e-6, iso))),
+        response_12um=resp(12e-6), response_22um=resp(22e-6),
+        natural_response_12um=float(thermo.band_response('natural', 12e-6, p, p.T_out * wien_iso / peak)[0]),
+        delay_mean_d=float(delay.mean() / 86400), delay_median_d=float(np.median(delay) / 86400),
+        reemissions=float((T_walk ** 4).mean() * 4 * p.tau),
+        amplitude_kept={str(P): float(abs(keep(P))) for P in (1, 5.3, 7.1, 13, 30, 400)},
+        mira_lag_d=float(np.angle(keep(400)) * 400 / (2 * np.pi)))
+    print('gradient', source, json.dumps(res['gradient'][source]))
+
 # leakage at the optimum vs leaked starlight in the same band, at 1 kpc
 nu0, B = opt['nu'], 0.1 * opt['nu']
 nus = np.linspace(nu0 - B / 2, nu0 + B / 2, 200)
