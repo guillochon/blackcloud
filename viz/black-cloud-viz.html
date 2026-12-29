@@ -143,11 +143,11 @@ input[type=range] { width: 100%; accent-color: var(--comm); }
   <div>
     <div class="eyebrow" style="margin-bottom:4px">View</div>
     <div class="seg" role="group" aria-label="View">
-      <button id="vCut" aria-pressed="true">Cutaway</button>
-      <button id="vOut" aria-pressed="false">Outside view</button>
+      <button id="vCut" aria-pressed="false">Cutaway</button>
+      <button id="vOut" aria-pressed="true">Outside view</button>
     </div>
   </div>
-  <div id="obsBox" hidden>
+  <div id="obsBox">
     <div class="eyebrow" style="margin-bottom:4px">Superstep signal over time</div>
     <canvas id="obsChart" class="chart" width="620" height="172" aria-label="Share of cells passing superstep traffic over one superstep, in the cloud and as seen from this direction"></canvas>
     <div class="legend">
@@ -272,7 +272,7 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.minDistance = 0.0005; controls.maxDistance = 900;   // close enough to sit beside one mind
 
-const state = { outside: false, outAmt: 0, mode: 0, sched: 0, speed: 1.5, paused: false, t: 0 };
+const state = { outside: true, outAmt: 1, mode: 0, sched: 0, speed: 1.5, paused: false, t: 0 };
 const coarse = window.matchMedia('(pointer: coarse)').matches;
 const phoneish = Math.min(window.innerWidth, window.innerHeight) < 600;
 if (phoneish) $('quality').value = '60000';

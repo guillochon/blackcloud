@@ -48,9 +48,12 @@ L* = 2000 L☉ and R = 220 AU, which gives T_out = 177 K. The comm band is 285�
 
 ### 5. Computing cells (`blackcloud/cells.py`, `python run_cells.py` → figs 6 and 8–11, `cells.json`)
 - Suppose nodes intercept starlight with radial optical depth τ (5.3 for 99.5% covering), carry one Fresnel-matched aperture per lattice neighbor, and use links of fractional bandwidth f_B. Then a region balances its volume compute against its surface bandwidth at **ℓ_cell = 2τ f_B c kT ln2 / (β F λ²)**. This is independent of the lattice and of the shell thickness. β is the number of bits exchanged with the outside per bit-op, for a workload without locality, and F is the absorbed flux.
+- This size is an upper bound from a cut through the lattice. Traffic spread evenly over a cell takes 0.79 ℓ_cell/d hops on average (7.9 at 10 nodes across), and every hop is charged to the 1% link-power budget. An isolated cell can route such traffic up to 0.7–0.9 ℓ_cell (`cells.json → routing`).
+- The covering law 1 − e^(−τ) assumes that nodes sit about five node radii (15 cm) off their lattice points. A perfect lattice would let 4.3% of the starlight through instead of 0.5% (`cells.json → covering`).
+- A bit operation is defined as the erasure of one full bit, at kT ln2.
 - The 3 mm links in the Laughlin et al. design give ℓ_cell ≈ 1 mm with nodes 53 km apart, so the network is bandwidth-starved. The global bisection bandwidth is only 2πR τ f_B c/λ².
 - For supercomputer-like traffic (β ~ 10⁻⁶) the optimum is 1 µm links, about 3.1 cm rhombic-dodecahedral nodes 963 m apart on an FCC lattice, and a 7.7 AU shell. That gives about 10²⁸ cells, each 9.6 km across and ticking at about 20 kHz. FCC, the high-radix analog of Tofu-style meshes, routes with a stretch of 1.21, against 1.49 for a 3D torus.
-- The comm leakage of the optimum is a sharp-edged 10% band adding about 3% to the starlight escaping at 1 µm. The 39% diffraction spill of a Fresnel-matched link is derived from the prolate-spheroidal eigenvalue λ₀(π/2)² = 0.61.
+- The comm leakage of the optimum is a sharp-edged 10% band adding about 12% to the starlight escaping at 1 µm. The 39% diffraction spill of a Fresnel-matched link is derived from the prolate-spheroidal eigenvalue: the link captures [λ₀(π/2)]² = 0.61 of the power.
 - One fiducial cell draws 43 W and has a mass of 0.34 g. It performs 2.5×10²² bit-ops/s, about 0.85 EFLOPS-equivalent at an assumed 3×10⁴ bit-ops per flop, or roughly half of El Capitan (TOP500, June 2026). The cloud is assumed to run at the Landauer limit, while El Capitan spends about 2×10⁵ kT ln2 per bit-op. `cells.json → terrestrial_comparison` has the numbers.
 - Workloads by level are in `cells.json → workloads`:
   - **Nodes** (2×10⁻⁵ bits per op) handle dense kernels, search and sampling.
@@ -70,7 +73,7 @@ L* = 2000 L☉ and R = 220 AU, which gives T_out = 177 K. The comm band is 285�
 
 ## Caveats (it's a toy)
 - The shell is one thin, spherically symmetric, isothermal layer. There is no Matryoshka layering, clumping or partial covering beyond a single covering fraction.
-- The natural-envelope comparison is optically thin with a single β. Optically thick natural shells broaden the SED further.
+- The natural-envelope comparison is optically thin with a single β. Optically thick natural shells broaden the SED further and also approach a sub-mm slope of 2, so the slope test needs the flux or the resolved size as well.
 - The link model idealises nodes as apertures with Friis/Fresnel scaling, sets the noise floor to T_cloud, and charges about 1 kT ln2 per relay. Reversible or ballistic relaying would change the energy numbers but not the latencies.
 - The sensitivities in `observe.SENSITIVITY_JY` are order-of-magnitude only.
 - The design choices (band, SNR, thermostat or not, backbone or not) are the dominant uncertainty. The model tells you what each choice would leak, not which choice an engineer would make.

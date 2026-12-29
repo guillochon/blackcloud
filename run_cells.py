@@ -3,6 +3,7 @@ and the light-travel filter set against the global superstep cadence.
 Writes outputs/fig6 and fig8-fig11 and outputs/cells.json."""
 import itertools
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
 import matplotlib
@@ -59,7 +60,7 @@ cols = plt.cm.viridis(np.linspace(0, 0.9, len(betas)))
 fig, (a1, a2) = plt.subplots(1, 2, figsize=(ps.W, 3.0))
 res['optimum'] = {}
 for b, col in zip(betas, cols):
-    D = [cells.design(p, l, 0.1 * p.R_out, b, 'fcc', stats=stats['fcc']) for l in lam]
+    D = [cells.design(p, l, 0.1 * p.R_out, b, 'fcc', stats=stats['fcc'], hops=cells.cell_hops(10)) for l in lam]
     lc = np.array([d['l_cell'] for d in D]); eta = np.array([d['eta_comm'] for d in D])
     ok = (eta <= eta_max) & (lam >= lam_mat)
     a1.loglog(lam * 1e6, lc, color=col, ls=':', lw=1)
@@ -67,8 +68,9 @@ for b, col in zip(betas, cols):
     a1.loglog(lam[ok] * 1e6, lc[ok], color=col, lw=2, label=blab)
     a2.loglog(lam * 1e6, eta, color=col, lw=1.5, label=blab)
     o = cells.optimize(p, b, eta_max, lam_mat, stats=stats['fcc'])
-    o['feasible'] = bool(o['l_cell'] > o['d'])          # otherwise the links cannot feed even one node
-    if o['feasible']:
+    if o is None:                                       # no wavelength is affordable
+        continue
+    if o['l_cell'] > o['d']:                            # otherwise the links cannot feed even one node
         a1.plot(o['lam'] * 1e6, o['l_cell'], 'o', color=col, mec='k')
     o['leak_W'] = cells.leakage(p, o)
     res['optimum'][f'{b:.0e}'] = {k: (float(v) if np.isscalar(v) and not isinstance(v, str) else v)
@@ -80,10 +82,11 @@ a1.text(p.lam_comm * 1.15e6, 1e6, 'mm\n(L–A)', fontsize=ps.SMALL, va='top', co
 a1.set(xlabel='carrier wavelength [µm]', ylabel=r'cell size $\ell_{\rm cell}$ [m]', ylim=(1e-8, 1e7),
        xlim=(0.15, 3e4))
 a2.axhline(eta_max, color='k', ls='--', lw=1)
-a2.text(2.5e4, eta_max * 1.4, rf'$\eta_{{\rm max}}$ = {eta_max}', fontsize=ps.SMALL, ha='right', va='bottom')
+a2.annotate(rf'$\eta_{{\rm max}}$ = {eta_max}', (2e4, eta_max), (2.5e4, 0.2), fontsize=ps.SMALL, ha='right', va='bottom',
+            arrowprops=dict(arrowstyle='->', lw=0.8, shrinkA=0, shrinkB=1, relpos=(0.88, 0)))
 a2.axvline(h * c / (k_B * p.T_out) * 1e6, color='gray', ls=':')
 a2.text(h * c / (k_B * p.T_out) * 1.15e6, 3e-9, 'hν = kT', fontsize=ps.SMALL, color='gray', va='bottom')
-a2.set(xlabel='carrier wavelength [µm]', ylabel=r'local-link power fraction $\eta$', ylim=(1e-9, 1),
+a2.set(xlabel='carrier wavelength [µm]', ylabel=r'cell-traffic power fraction $\eta$', ylim=(1e-9, 1),
        xlim=(0.15, 3e4))
 for ax in (a1, a2):                                   # fewer log ticks so 9 pt labels fit a half-width panel
     ax.set_xticks([1e0, 1e2, 1e4])
@@ -108,6 +111,25 @@ res['fiducial'] = {
     'total_compute_bits_s': float(p.covering * p.L_star / (k_B * p.T_out * LN2)),
     'n_cells_optimum': float(4 * np.pi * p.R_out ** 2 * opt['dR'] / (opt['l_cell'] ** 2 * min(opt['l_cell'], opt['dR']))),
 }
+
+# How close all-to-all traffic comes to the cut bound: a cell 7 nodes across routes it, and the dual
+# bound scales with cell width, so it also gives the largest cell that any routing could serve.
+N7 = 486
+side7 = (N7 / np.sqrt(2)) ** (1 / 3)
+with ThreadPoolExecutor(4) as pool:                 # with the covering ray traces, about a minute in series
+    escapes = {s: pool.submit(cells.lattice_escape, p.tau, s) for s in (0, 3, 5)}
+    load7, low7 = cells.route_all_to_all(opt, N7)
+    escapes = {str(s): f.result() for s, f in escapes.items()}
+w_fid = opt['nodes_per_cell'] * opt['z'] * opt['b_link'] / 2
+res['routing'] = dict(hops_per_side=cells.hops_per_side(), mean_hops=opt['hops'], nodes=N7, nodes_per_side=side7,
+                      busiest_link_load=load7, lower_bound=low7, max_nodes_per_side=side7 / low7,
+                      mean_link_load_lattice=beta0 * opt['ops_cell'] * opt['hops'] / w_fid,
+                      node_ports_over_injection=opt['z'] * opt['b_link'] / (beta0 * opt['c_node']))
+# Covering: starlight crossing the lattice with nodes on their sites, and scattered about them
+r_node = np.sqrt(opt['z'] * opt['A_face'] / 4 / np.pi)
+res['covering'] = dict(node_radius_m=float(r_node), poisson=float(np.exp(-p.tau)),
+                       escape_by_scatter_in_radii=escapes)
+print('routing', res['routing']); print('covering', res['covering'])
 
 # leakage at the optimum vs leaked starlight in the same band, at 1 kpc
 nu0, B = opt['nu'], 0.1 * opt['nu']

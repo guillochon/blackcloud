@@ -13,7 +13,8 @@ from blackcloud.cells import escape_fraction, fresnel_spill
 from blackcloud.params import CloudParams
 _opt = json.load(open(ROOT / 'outputs' / 'cells.json'))['optimum']
 out = {'tess_fraction_of_L': phiT, 'mean_response_in_band': gC, 'leak_over_tess_flux': {}}
-for beta in ('1e-06', '1e-04'):
+for beta in ('1e-08', '1e-06'):      # the designs whose 1 um band falls inside the TESS bandpass
+    assert abs(_opt[beta]['lam'] - 1e-6) < 1e-9
     for fc in [0.995, 0.5, 0.1]:
         # a partial covering has a smaller optical depth, so a larger share of the spill escapes
         leak = _opt[beta]['eta_radiated'] * fc * fresnel_spill(1.0) * escape_fraction(-np.log(1 - fc))

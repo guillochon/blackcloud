@@ -3,8 +3,9 @@
 Design assumptions (all optional knobs):
   * Nodes sit on a 3D lattice inside a shell of thickness dR and intercept starlight with
     total radial covering tau.  A convex node of surface S has mean projected area S/4
-    (Cauchy), so covering fixes the node surface density:  n S = 4 tau / dR.  Shadows overlap at
-    random, so tau = -ln(1 - covering).
+    (Cauchy), so covering fixes the node surface density:  n S = 4 tau / dR.  Nodes sit a few node
+    radii off their lattice points, so shadows overlap at random and tau = -ln(1 - covering);
+    a perfect lattice would let about eight times more light through (lattice_escape).
   * A node has one flat aperture per nearest neighbor (z ports of area A each, S = z A / phi,
     with phi < 1 only for BCC, whose six square faces carry no port), and each link is
     Fresnel-matched (d = A / lambda). It captures 61% of the transmitted power (fresnel_spill).
@@ -16,7 +17,9 @@ Consequences derived here:
   * bandwidth-balanced (Rent) cell size, where a region's boundary bandwidth equals
     beta times the bit operations inside it:
         l_cell = 2 tau f_B c kT ln2 / (beta F lambda^2),   F = absorbed flux per area
-    which depends on neither the lattice nor the shell thickness.
+    which depends on neither the lattice nor the shell thickness.  This is a cut bound:
+    route_all_to_all shows how close all-to-all traffic can come to it.
+  * traffic inside a cell travels HOPS_PER_SIDE * (l_cell / d) hops on average, and every hop is paid for.
 """
 from functools import lru_cache
 import numpy as np
@@ -265,7 +268,92 @@ def energy_per_bit(nu, T, margin=2.0, coupling=None):
 
 
 # --- cell design ---------------------------------------------------------------------------
-def design(p, lam, dR, beta, lattice='fcc', tau=None, f_B=0.1, tau_p=1e-6, hops_local=2.0,
+def _kelvin_cell(N):
+    """Integer FCC sites (even coordinate sum, neighbors sqrt(2) apart) of a Kelvin cell of N nodes."""
+    h_ = 2 * int(np.ceil(np.cbrt(N / 2) * 0.75 + 1))
+    r = np.arange(-h_, h_ + 1)
+    g = np.array(np.meshgrid(r, r, r, indexing='ij')).reshape(3, -1).T
+    g = g[g.sum(1) % 2 == 0]
+    a = np.abs(g) / 2
+    w = np.maximum(2 * a.max(1), a.sum(1) / 0.75)
+    return g[np.lexsort((g[:, 2], g[:, 0], g[:, 1], (g ** 2).sum(1), w))[:N]]
+
+
+def _fcc_hops(D):
+    """Fewest nearest-neighbor hops for an integer FCC displacement (last axis = 3)."""
+    D = np.abs(D)
+    return np.maximum(D.max(-1), D.sum(-1) / 2)
+
+
+@lru_cache(maxsize=None)
+def hops_per_side(N=1414):
+    """Mean hops between two nodes of a Kelvin cell, per node spacing of cell size."""
+    g = _kelvin_cell(N)
+    return float(_fcc_hops(g[:, None] - g[None]).sum() / (N * (N - 1)) / (N / np.sqrt(2)) ** (1 / 3))
+
+
+def cell_hops(nodes_per_side):
+    """Mean hops of traffic spread evenly over a cell (at least one hop)."""
+    return max(1.0, hops_per_side() * nodes_per_side)
+
+
+def route_all_to_all(des, N, iterations=200, seed=1):
+    """Load on the busiest link, in units of its capacity, when every node of an N-node Kelvin cell
+    sends beta bits per operation spread evenly over the other nodes.  Shortest paths under
+    multiplicative link prices; returns (load reached, lower bound on any routing by LP duality)."""
+    g = _kelvin_cell(N)
+    H = _fcc_hops(g[:, None] - g[None])
+    i, j = np.where(np.triu(H == 1))
+    E, R = len(i), np.arange(N)
+    unit = des['beta'] * des['c_node'] / des['b_link'] / (N - 1)
+    eid = np.zeros((N, N), int)
+    eid[i, j] = eid[j, i] = np.arange(E)
+    rng, tot, lower = np.random.default_rng(seed), np.zeros(E), 0.0
+    for k in range(iterations):
+        price = np.ones(E) if k == 0 else np.exp(12 * tot / tot.max())
+        price = price / price.sum() * (1 + 1e-3 * rng.random(E))      # jitter breaks ties
+        W = coo_matrix((np.r_[price, price], (np.r_[i, j], np.r_[j, i])), (N, N)).tocsr()
+        dist, pred = shortest_path(W, method='D', return_predecessors=True)
+        lower = max(lower, dist.sum() * unit / price.sum())
+        order, sub, load = np.argsort(dist, axis=1)[:, ::-1], np.ones((N, N)), np.zeros(E)
+        for q in range(N - 1):                                         # leaves first
+            v = order[:, q]
+            u, f = pred[R, v], sub[R, v]
+            np.add.at(load, eid[u, v], f)
+            np.add.at(sub, (R, u), f)
+        tot += load * unit
+    return float(tot.max() / iterations), float(lower)
+
+
+def lattice_escape(tau, scatter, r=0.03, n_rays=200000, seed=0):
+    """Fraction of rays, averaged over direction, that cross optical depth tau of an FCC lattice of
+    spheres (radius r in units of the spacing) without a hit; scatter = rms node offset per axis in
+    node radii.  Tends to exp(-tau) for random positions and to a limit independent of r as r -> 0."""
+    rng = np.random.default_rng(seed)
+    r = r * np.sqrt(2)                                                 # units of half the cubic edge; n = 1/2
+    v = np.abs(rng.normal(size=(n_rays, 3)))
+    v /= np.linalg.norm(v, axis=1)[:, None]
+    v.sort(axis=1)                                                     # step along the dominant axis
+    v[:, :2] *= rng.choice([-1, 1], (n_rays, 2))
+    slope, p0 = v[:, :2] / v[:, 2:], rng.random((n_rays, 2)) * 2
+    K = np.floor(tau / (0.5 * np.pi * r * r) * v[:, 2] + rng.random(n_rays)).astype(int)
+    alive, escaped, k = np.arange(n_rays)[K > 0], int((K == 0).sum()), 0
+    while len(alive):
+        k += 1
+        x = p0[alive] + k * slope[alive]
+        a, b = x[:, 0] + x[:, 1] - k, x[:, 0] - x[:, 1] - k
+        a, b = a - 2 * np.round(a / 2), b - 2 * np.round(b / 2)
+        q = np.stack([(a + b) / 2, (a - b) / 2], 1)
+        if scatter:
+            q = q + rng.normal(size=q.shape) * scatter * r
+        alive = alive[(q ** 2).sum(1) - (q * v[alive, :2]).sum(1) ** 2 >= r * r]
+        done = K[alive] <= k
+        escaped += int(done.sum())
+        alive = alive[~done]
+    return escaped / n_rays
+
+
+def design(p, lam, dR, beta, lattice='fcc', tau=None, f_B=0.1, tau_p=1e-6, hops=None,
            stats=None):
     st = stats or lattice_stats(lattice)
     z, kappa, s_L, phi = st['z'], st['kappa'], st['stretch_mean'], st['port_fraction']
@@ -286,6 +374,7 @@ def design(p, lam, dR, beta, lattice='fcc', tau=None, f_B=0.1, tau_p=1e-6, hops_
     v = d / t_hop
     tau_cell = s_L * l_cell / v
     E_bit = energy_per_bit(nu, T)
+    hops = cell_hops(l_cell / d) if hops is None else hops
     vol = l_cell ** 3 if l_cell < dR else l_cell ** 2 * dR
     return dict(lam=lam, nu=nu, dR=dR, beta=beta, lattice=lattice, z=z, d=d, n=n,
                 N_z=dR / d, A_face=A, a_face=np.sqrt(A), P_node=F / (dR * n),
@@ -295,14 +384,14 @@ def design(p, lam, dR, beta, lattice='fcc', tau=None, f_B=0.1, tau_p=1e-6, hops_
                 f_cell=1 / tau_cell, E_cell=F * vol / dR * tau_cell,
                 P_cell=F * vol / dR, ops_cell=cdot_v * vol,
                 E_bit=E_bit, E_bit_over_kTln2=E_bit / kTln2,
-                eta_comm=beta * hops_local * E_bit / kTln2,
-                eta_radiated=beta * hops_local * transmit_energy_per_bit(nu, T) / kTln2,
+                hops=hops, eta_comm=beta * hops * E_bit / kTln2,
+                eta_radiated=beta * hops * transmit_energy_per_bit(nu, T) / kTln2,
                 energy_per_bit_m=s_L * E_bit / d)
 
 
-def lam_energy_limit(p, beta, eta_max, hops_local=2.0):
-    """Shortest wavelength at which local traffic still costs <= eta_max of the power."""
-    f = lambda loglam: beta * hops_local * energy_per_bit(c / 10 ** loglam, p.T_out) / (
+def lam_energy_limit(p, beta, eta_max, hops):
+    """Shortest wavelength at which cell traffic still costs <= eta_max of the power."""
+    f = lambda loglam: beta * hops * energy_per_bit(c / 10 ** loglam, p.T_out) / (
         k_B * p.T_out * LN2) - eta_max
     lo, hi = -9.0, 0.0
     if f(hi) > 0:
@@ -316,8 +405,12 @@ def optimize(p, beta, eta_max=0.01, lam_material=1e-6, cells_per_side=10, dR_max
              lattice='fcc', **kw):
     """Carrier: the shortest wavelength allowed by energy and materials (l_cell ∝ lambda^-2).
     Thickness: the thickest shell whose node spacing still leaves cells_per_side nodes
-    across a cell (larger d = fewer, faster, cheaper long-range hops)."""
-    lam = max(lam_energy_limit(p, beta, eta_max, kw.get('hops_local', 2.0)), lam_material)
+    across a cell (larger d = fewer, faster, cheaper long-range hops).
+    Returns None if no wavelength is affordable."""
+    lam = lam_energy_limit(p, beta, eta_max, cell_hops(cells_per_side))
+    if np.isnan(lam):
+        return None
+    lam = max(lam, lam_material)
     st = kw.pop('stats', None) or lattice_stats(lattice)
     probe = design(p, lam, 1.0, beta, lattice, stats=st, **kw)
     d_target = probe['l_cell'] / cells_per_side
@@ -328,7 +421,9 @@ def optimize(p, beta, eta_max=0.01, lam_material=1e-6, cells_per_side=10, dR_max
     # d <= dR / tau  <=>  d >= kappa^3 z lambda / (4 phi)
     tau = kw.get('tau') or p.tau
     dR = max(dR, tau * st['kappa'] ** 3 * st['z'] * lam / (4 * st['port_fraction']))
-    return design(p, lam, dR, beta, lattice, stats=st, **kw)
+    des = design(p, lam, dR, beta, lattice, stats=st, **kw)
+    assert des['eta_comm'] <= eta_max * 1.001        # a thickness cap leaves more hops per cell
+    return des
 
 
 def prolate_lambda0(c, n=200):

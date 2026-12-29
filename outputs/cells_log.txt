@@ -1,3 +1,5 @@
+routing {'hops_per_side': 0.7907319135194059, 'mean_hops': np.float64(7.90731913519406), 'nodes': 486, 'nodes_per_side': np.float64(7.004445446034094), 'busiest_link_load': 0.9119010309278349, 'lower_bound': 0.7594926274460919, 'max_nodes_per_side': np.float64(9.222532507771135), 'mean_link_load_lattice': np.float64(0.790731913519406), 'node_ports_over_injection': np.float64(20.0)}
+covering {'node_radius_m': 0.03032238244679085, 'poisson': 0.005000000000000006, 'escape_by_scatter_in_radii': {'0': 0.042575, '3': 0.00568, '5': 0.0051}}
 cell shapes (cut links per cell / N^(2/3))
   cube: 9.524 (1.000 of cube), best rotation 9.420
   rhombic dodecahedron: 9.000 (0.945 of cube), best rotation 8.371
@@ -17,9 +19,8 @@ terrestrial comparison
   mining ASIC (Laughlin et al.) {'bitops_per_J': '2e+13', 'below_landauer_300K': '1.74e+07'}
   cell beta=1e-08 {'P_W': '1.52e+07', 'bitops_s': '8.95e+27', 'flop_equiv': '2.98e+23', 'nodes': '2.95e+08', 'l_cell_m': '9.63e+05', 'f_cell_Hz': '217', 'el_capitans': '1.65e+05', 'power_ratio_vs_el_capitan_same_ops': '3.22e+05'}
   cell beta=1e-06 {'P_W': '43.1', 'bitops_s': '2.54e+22', 'flop_equiv': '8.48e+17', 'nodes': '1.41e+03', 'l_cell_m': '9.63e+03', 'f_cell_Hz': '1.96e+04', 'el_capitans': '0.469', 'power_ratio_vs_el_capitan_same_ops': '3.22e+05', 'mass_kg': '0.000338', 'oklo': '7.52e+22'}
-  cell beta=1e-05 {'P_W': '4.31', 'bitops_s': '2.54e+21', 'flop_equiv': '8.48e+16', 'nodes': '1.41e+03', 'l_cell_m': '963', 'f_cell_Hz': '6.24e+04', 'el_capitans': '0.0469', 'power_ratio_vs_el_capitan_same_ops': '3.22e+05'}
-  cell beta=1e-04 {'P_W': '0.0799', 'bitops_s': '4.71e+19', 'flop_equiv': '1.57e+15', 'nodes': '1.41e+03', 'l_cell_m': '3.3', 'f_cell_Hz': '8.23e+04', 'el_capitans': '0.000868', 'power_ratio_vs_el_capitan_same_ops': '3.22e+05'}
-  cell beta=1e-03 {'P_W': '2.38e-07', 'bitops_s': '1.41e+14', 'flop_equiv': '4.69e+09', 'nodes': '0.0486', 'l_cell_m': '0.000264', 'f_cell_Hz': '2.54e+06', 'el_capitans': '2.59e-09', 'power_ratio_vs_el_capitan_same_ops': '3.22e+05'}
+  cell beta=1e-05 {'P_W': '2.05', 'bitops_s': '1.21e+21', 'flop_equiv': '4.02e+16', 'nodes': '1.41e+03', 'l_cell_m': '217', 'f_cell_Hz': '7.69e+04', 'el_capitans': '0.0222', 'power_ratio_vs_el_capitan_same_ops': '3.22e+05'}
+  cell beta=1e-04 {'P_W': '0.0184', 'bitops_s': '1.08e+19', 'flop_equiv': '3.62e+14', 'nodes': '1.41e+03', 'l_cell_m': '0.175', 'f_cell_Hz': '8.24e+04', 'el_capitans': '0.0002', 'power_ratio_vs_el_capitan_same_ops': '3.22e+05'}
   node beta=1e-06 {'P_W': '0.0305', 'bitops_s': '1.8e+19', 'flop_equiv': '6e+14'}
   whole cloud {'P_W': '7.62e+29', 'bitops_s': '4.49e+50', 'el_capitans': '8.28e+27'}
 lattices
@@ -28,12 +29,11 @@ lattices
   bcc {'z': 8.0, 'kappa': 1.091, 'port_fraction': 0.776, 'stretch_mean': 1.426, 'stretch_max': 1.732, 'sigma_hat_mean': 2.18, 'sigma_hat_min': 1.79, 'd_nn': 0.866, 'n': 2.0, 'shape': 'truncated octahedron', 'inspiration': '8-port mesh with diagonal links'}
   fcc {'z': 12.0, 'kappa': 1.122, 'port_fraction': 1.0, 'stretch_mean': 1.213, 'stretch_max': 1.414, 'sigma_hat_mean': 3.367, 'sigma_hat_min': 2.795, 'd_nn': 0.707, 'n': 4.0, 'shape': 'rhombic dodecahedron', 'inspiration': 'high-radix mesh (Tofu 6D mesh/torus, 10 ports)'}
 optima by beta
-  beta=1e-08: lam=1um dR=22AU d=1.62e+03m a=0.0403m l=9.63e+05m l/d=593 Nz=2.03e+09 f=217Hz eta=5.3e-06 P_node=0.0514W leak/L=9.6e-08
-  beta=1e-06: lam=1um dR=7.74AU d=963m a=0.031m l=9.63e+03m l/d=10 Nz=1.2e+09 f=1.96e+04Hz eta=0.00053 P_node=0.0305W leak/L=9.6e-06
-  beta=1e-05: lam=1um dR=0.0774AU d=96.3m a=0.00981m l=963m l/d=10 Nz=1.2e+08 f=6.24e+04Hz eta=0.0053 P_node=0.00305W leak/L=9.6e-05
-  beta=1e-04: lam=5.4um dR=1.69e-07AU d=0.33m a=0.00134m l=3.3m l/d=10 Nz=7.64e+04 f=8.23e+04Hz eta=0.01 P_node=5.65e-05W leak/L=0.00018
-  beta=1e-03: lam=191um dR=2.87e-14AU d=0.000811m a=0.000394m l=0.000264m l/d=0.325 Nz=5.3 f=2.54e+06Hz eta=0.01 P_node=4.91e-06W leak/L=0.00015
+  beta=1e-08: lam=1um dR=22AU d=1.62e+03m a=0.0403m l=9.63e+05m l/d=593 Nz=2.03e+09 f=217Hz eta=0.0012 P_node=0.0514W leak/L=2.3e-05
+  beta=1e-06: lam=1um dR=7.74AU d=963m a=0.031m l=9.63e+03m l/d=10 Nz=1.2e+09 f=1.96e+04Hz eta=0.0021 P_node=0.0305W leak/L=3.8e-05
+  beta=1e-05: lam=2.11um dR=0.00186AU d=21.7m a=0.00676m l=217m l/d=10 Nz=1.28e+07 f=7.69e+04Hz eta=0.01 P_node=0.00145W leak/L=0.00018
+  beta=1e-04: lam=23.5um dR=1.09e-10AU d=0.0175m a=0.000641m l=0.175m l/d=10 Nz=932 f=8.24e+04Hz eta=0.01 P_node=1.3e-05W leak/L=0.00017
 fiducial global bisection opt/submm/compute: 3.28e+34 3.65e+27 4.49e+50 n_cells 1.77e+28
 LA submm: l_cell 0.00107 d 5.29e+04 beta_node 4.05e-14
-leak {'P_leak_W': '7.35e+24', 'P_starlight_in_band_W': '2.43e+26', 'P_thermal_in_band_W': '2.84', 'leak_over_starlight': '0.0303', 'F_leak_1kpc_Jy': '0.00205', 'F_star_1kpc_Jy': '0.0677'}
+leak {'P_leak_W': '2.9e+25', 'P_starlight_in_band_W': '2.43e+26', 'P_thermal_in_band_W': '2.84', 'leak_over_starlight': '0.12', 'F_leak_1kpc_Jy': '0.0081', 'F_star_1kpc_Jy': '0.0677'}
 opt E_cell 0.0022 nodes/cell 1.41e+03 tau_cell 5.11e-05 v/c 0.763
