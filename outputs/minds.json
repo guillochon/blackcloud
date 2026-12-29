@@ -14,15 +14,15 @@
   "spike_traffic_fraction_of_node_links": 0.03178463241318377,
   "link_bits_s_per_mind": 49200000000000.0,
   "link_over_speech": 1261538461538.4614,
-  "minds_per_cell": 10340.745365872348,
+  "minds_per_cell": 10340.745365872357,
   "speedup_one_node": 7.312011170731707,
-  "speedup_latency_limit": 622.5979392262365,
-  "nodes_for_max_speedup": 85.14729049079578,
+  "speedup_latency_limit": 237.43398814746772,
+  "nodes_for_max_speedup": 32.47177590453652,
   "minds_total": 1.825594631299157e+32,
   "minds_total_low": 5.476783893897471e+31,
   "minds_total_high": 2.7383919469487356e+33,
   "mind_years_lifetime": 1.8255946312991573e+36,
-  "subjective_superstep_yr_at_max_speedup": 15.982504256150268,
-  "subjective_superstep_d_one_node": 68.55895996115011,
-  "subjective_antipode_yr_at_max_speedup": 7.991252128075134
+  "subjective_superstep_yr_at_max_speedup": 4.626891708906089,
+  "subjective_superstep_d_one_node": 52.04434157362637,
+  "subjective_antipode_yr_at_max_speedup": 2.3134458544530445
 }

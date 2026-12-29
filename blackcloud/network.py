@@ -3,8 +3,9 @@
 Link physics (per bit):
   * Receiver noise floor is the cloud itself: T_sys ~ T_out in the comm band.
     Shannon's low-SNR limit gives E_bit >= k T_sys ln2 at the receiver.
-  * Friis between apertures A_t, A_r at distance d:  P_r/P_t = A_t A_r / (lambda d)^2,
-    capped at 1 inside the near field (d < A/lambda).
+  * Between facing square apertures P_r/P_t = lambda_0(pi N_F / 2)^2, with the Fresnel number
+    N_F = sqrt(A_t A_r) / (lambda d) and lambda_0 the largest prolate-spheroidal eigenvalue. This is
+    Friis (N_F^2) in the far field, 0.61 at N_F = 1 and 1 deep in the near field.
   * Every relay hop that decodes and re-encodes pays ~k T ln2 per bit as well.
 
 Two architectures are simulated on a coarse-grained shell:
@@ -17,12 +18,19 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
+from .cells import prolate_lambda0
 from .params import c, k_B, LN2
+
+
+_LOG_NF = np.linspace(np.log(1e-2), np.log(10), 400)
+_LAM0 = np.array([prolate_lambda0(np.pi / 2 * np.exp(x), n=60) for x in _LOG_NF])
 
 
 # --- analytic link budget --------------------------------------------------------
 def path_loss(d, A_t, A_r, lam):
-    return np.maximum(1.0, (lam * d) ** 2 / (A_t * A_r))
+    N_F = np.sqrt(A_t * A_r) / (lam * np.asarray(d, float))
+    lam0 = np.interp(np.log(np.clip(N_F, 1e-2, 10)), _LOG_NF, _LAM0)
+    return np.where(N_F < 1e-2, 1 / N_F ** 2, 1 / lam0 ** 2)
 
 
 def energy_per_bit_hop(d, p, A=None):
@@ -38,7 +46,7 @@ def multihop(D, d, p, A=None):
 
 
 def fresnel_hop(p, A=None):
-    """Hop length that minimizes energy per bit-distance: the near-field edge A/lambda."""
+    """Fresnel-matched hop length, the near-field edge A/lambda."""
     A = p.node_aperture**2 if A is None else A
     return A / p.lam_comm
 

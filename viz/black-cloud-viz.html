@@ -163,7 +163,7 @@ input[type=range] { width: 100%; accent-color: var(--comm); }
     </div>
   </div>
   <div>
-    <div class="eyebrow" style="margin-bottom:4px">3 mm band over the Mira cycle</div>
+    <div class="eyebrow" style="margin-bottom:4px">3 mm band over the Mira cycle, if links are undirected</div>
     <canvas id="chart" width="620" height="172" aria-label="Star luminosity, 3 mm continuum and communication plateau over time"></canvas>
     <div class="legend">
       <span><i style="background:var(--heat)"></i>Star L</span>
@@ -193,7 +193,7 @@ input[type=range] { width: 100%; accent-color: var(--comm); }
       </select>
     </label>
   </div>
-  <p class="note" style="margin:0">Not to scale. One 400-day Mira cycle plays in 40 s. Superstep signals keep their true relative speeds, one day of travel per 1.5 s. The star is drawn about ten times too large and the nodes about 10⁵ times too large. Click to select, double-click to dive in.</p>
+  <p class="note" style="margin:0">Not to scale. One 400-day Mira cycle plays in 40 s. Superstep signals keep their true relative speeds, one day of travel per 1.5 s. The star is drawn about ten times too large and the nodes about 4,000 times too large for their spacing. The real shell is opaque, so a distant observer sees only its near side, and light travel smears its activity over 1.3 days. The 3 mm plateau appears only if nodes radiate in all directions; directed links leak far too little to detect. Click to select, double-click to dive in.</p>
   </div>
 </section>
 </div>
@@ -210,12 +210,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 
 // ---------- real figures from the model (outputs/cells.json, minds.json) ----------
-const REAL = { cells: 1.8e28, nodesPerCell: 1414, cellKm: 1.8, nodeSpacingM: 182, nodeOps: 1.8e19, nodeW: 0.031 };
+const REAL = { cells: 1.8e28, nodesPerCell: 1414, cellKm: 9.6, nodeSpacingM: 963, nodeOps: 1.8e19, nodeW: 0.031 };
 // Minds per node for three emulation costs (outputs/minds.json: mind_bitops_s and its low/high range).
 // shown: cores drawn in the node view; perNode: the model's value; total: minds in the whole cloud.
 // rate: mean firing rate (Hz); opsEv: bit operations per synaptic event; events: synaptic events per
 // second (1.6e14 synapses x rate), so ops = events x opsEv (paper, minds section).
-const HUB = { superstepD: 9.38, meshD: 25.7 };   // global superstep over the 24-hub backbone and the mesh (outputs/cells.json)
+const HUB = { superstepD: 7.12, meshD: 12.7 };   // global superstep over the 24-hub backbone and the mesh (outputs/cells.json)
 const MINDSETS = {
   costly: { shown: 2, perNode: 2.19, ops: 8.2e18, total: 5.48e31, rate: 0.5, opsEv: 1e5, events: 8.2e13 },
   fid: { shown: 7, perNode: 7.31, ops: 2.46e18, total: 1.83e32, rate: 0.5, opsEv: 3e4, events: 8.2e13 },
@@ -227,13 +227,13 @@ const MIRA_PERIOD = 40;        // s of animation per 400-day cycle
 // Global superstep, as in run_cells.py: every cell's result is gathered to a root hub and the reduced
 // result broadcast back. Signals keep their true relative speeds, one day of travel per 1.52 s of
 // animation: light (c) straight across the cavity between hubs, 1 h of processing at each end of a
-// chord, and the mesh relay speed v = 0.377c along the shell, slowed by the FCC routing stretch 1.21
+// chord, and the mesh relay speed v = 0.763c along the shell, slowed by the FCC routing stretch 1.21
 // (outputs/cells.json). A cell hears the broadcast at the minimum over hubs of (light and processing
 // time from the root to that hub + mesh time from the hub), and the gather is the time reverse. With
 // the 24 snub-cube hubs no cell is more than 31.7 degrees of mesh from a hub, so a broadcast takes
-// 4.7 d and a superstep 9.4 d; over the mesh alone it takes 26 d.
-const SS = { dayPerS: 5.25 / 8, c: 173.14, tauHub: 1 / 24, omega: 0.377 * 173.14 / (1.213 * 220), idle: 0.4,
-  meshOnly: false, root: 0, hubT: new Float32Array(24), cover: 0.553, bMax: 4.65,
+// 3.6 d and a superstep 7.1 d; over the mesh alone it takes 13 d.
+const SS = { dayPerS: 5.25 / 8, c: 173.14, tauHub: 1 / 24, omega: 0.763 * 173.14 / (1.213 * 220), idle: 0.4,
+  meshOnly: false, root: 0, hubT: new Float32Array(24), cover: 0.553, bMax: 3.56,
   T1: 0, T2: 0, Tg: 0, Tend: 0, period: 10, now: 0, count: 0 };
 const DL = 0.4;                // bolometric semi-amplitude
 
@@ -362,7 +362,7 @@ const cityDir = (i, v = new THREE.Vector3()) => v.set(cityUnit[3 * i], cityUnit[
 // The backbone: 24 hubs placed at the vertices of a snub cube, the evenly spread arrangement of 24
 // points on a sphere, each beaming to every other hub across the cavity (276 chords). Evenly spread
 // hubs leave no cell more than about 31 degrees from a hub, against about 50 degrees for random ones,
-// which cuts the worst broadcast time over the backbone from about 8 to 7 days in the network model.
+// which cuts the worst broadcast time over the backbone from about 14 to 11 days in the network model.
 function snubCube() {
   const t = 1.839286755214161, base = [1, 1 / t, t], out = [];   // t: the tribonacci constant
   const even = [[0, 1, 2], [1, 2, 0], [2, 0, 1]], odd = [[0, 2, 1], [2, 1, 0], [1, 0, 2]];
@@ -788,11 +788,11 @@ let selNode = -1;
 // ---------- one aperture, drawn when diving into a face of the node ----------
 // The face is the transmitter: a flat aperture sending one Fresnel-matched beam (one spatial mode) to
 // the facing aperture of its neighbor, so the beam narrows to a waist mid-hop and widens back to fill
-// the receiving face. Its carrier wavefronts are drawn as sheets, and since the link carries one bit
-// per carrier cycle each sheet is bright (1) or dim (0). Outgoing sheets take the color of the mind
+// the receiving face. The link's bandwidth is a tenth of its carrier frequency, so one bit spans ten
+// carrier wavefronts; each drawn sheet stands for one bit, bright (1) or dim (0). Outgoing sheets take the color of the mind
 // that sent them, incoming ones are white, and outward faces also carry the global superstep (cyan).
-// The real hop holds 1.8e8 wavelengths each way and the face is 13,500 wavelengths across; 40 are drawn.
-const AP = { sheets: 40, inFlight: 1.82e8, across: 13500, rate: 3e13 };   // outputs/cells.json: d / lambda, sqrt(A) / lambda
+// The real hop holds 9.6e7 bits (9.6e8 wavelengths) each way and the face is 31,000 wavelengths across; 40 bits are drawn.
+const AP = { sheets: 40, inFlight: 0.1 * REAL.nodeSpacingM / 1e-6, across: 31000, rate: 3e13 };   // outputs/cells.json: d / lambda, sqrt(A) / lambda
 const apUniforms = { uTime: { value: 0 }, uAlpha: { value: 0 }, uTraffic: { value: 1 }, uExchange: { value: 0 }, uUp: { value: 0 },
   uZ0: { value: faceDist }, uZ1: { value: span - faceDist } };
 const apView = new THREE.Group(); apView.visible = false; nodeView.add(apView);
@@ -1059,7 +1059,7 @@ const coreHalo = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.Icosah
 coreHalo.renderOrder = 11; coreHalo.visible = false; nodeView.add(coreHalo);
 // per-mind figures from outputs/minds.json
 // spike traffic per mind and the latency-limited top speed do not depend on the emulation cost
-const MIND = { spikeBits: 1.56e12, nodeLinkBits: 12 * 3e13, speedup: 620 };
+const MIND = { spikeBits: 1.56e12, nodeLinkBits: 12 * 3e13, speedup: 237 };
 const hexOf = (c) => `#${c.getHexString()}`;
 buildCores(mindSet.shown);
 const L_TOTAL = 2000 * 3.828e26, OPS_TOTAL = 4.49e50;   // W and bit operations per second (outputs/cells.json)
@@ -1124,12 +1124,12 @@ function select(kind, i, j = 0) {
     $('infoTitle').innerHTML = `<i class="ap"></i>Aperture ${j + 1} of 12`;
     $('infoSub').textContent = `of node (${v.x * 2}, ${v.y * 2}, ${v.z * 2}) · faces ${way}`;
     $('infoFacts').innerHTML = fact('Beams to', nb >= 0 ? `node (${w.x * 2}, ${w.y * 2}, ${w.z * 2}) · society ${socOf[nb] + 1}` : 'a node in the next cell')
-      + fact('Aperture', '1.8 cm² · about 1.35 cm across')
+      + fact('Aperture', '9.6 cm² · about 3.1 cm across')
       + fact('Carrier', '1 µm · 300 THz')
       + fact('Across the face', `≈${AP.across.toLocaleString()} wavelengths`)
-      + fact('Link rate', `${fmt(AP.rate)} bit/s, one bit per cycle`)
+      + fact('Link rate', `${fmt(AP.rate)} bit/s, one bit per 10 cycles`)
       + fact('Beam', 'one spatial mode, sized to fill the far face (d = A/λ)')
-      + fact('Hop', `${REAL.nodeSpacingM} m · 1.6 µs per relay`)
+      + fact('Hop', `${REAL.nodeSpacingM} m · 4.2 µs per relay`)
       + fact('Link now', '', 'link');
     nodeHalo.position.copy(v); nodeHalo.material.color.set(0x4fd8ff); ring.visible = false; coreHalo.visible = false;
   } else {
@@ -1328,9 +1328,9 @@ function updateCounts() {
   const n = cities ? nCities : 0;
   if (level === 3 && deep?.kind === 'face') {
     $('counts').innerHTML = `<span class="h"></span><span class="h r">Shown</span><span class="h r">Real</span>
-       <span>Wavefronts in flight, each way</span><span class="r">${AP.sheets}</span><span class="r">${fmt(AP.inFlight)}</span>
+       <span>Bits in flight, each way</span><span class="r">${AP.sheets}</span><span class="r">${fmt(AP.inFlight)}</span>
        <span>Wavelengths across face</span><span class="r">—</span><span class="r">≈${AP.across.toLocaleString()}</span>
-       <span>Bits per wavefront</span><span class="r">1</span><span class="r">1</span>
+       <span>Wavefronts per bit</span><span class="r">—</span><span class="r">10</span>
        <span>Spatial modes</span><span class="r">1</span><span class="r">1</span>
        <span>Link rate</span><span class="r">—</span><span class="r">${fmt(AP.rate)} bit/s</span>
        <span>Hop</span><span class="r">—</span><span class="r">${REAL.nodeSpacingM} m</span>`;
@@ -1355,7 +1355,7 @@ function updateCounts() {
        <span>Power</span><span class="r">—</span><span class="r">31 mW</span>
        <span>Bit operations</span><span class="r">—</span><span class="r">${fmt(REAL.nodeOps)}/s</span>
        <span>Each link</span><span class="r">—</span><span class="r">${fmt(3e13)} bit/s</span>
-       <span>Face size</span><span class="r">—</span><span class="r">1.3 cm</span>`;
+       <span>Face size</span><span class="r">—</span><span class="r">3.1 cm</span>`;
     return;
   }
   $('counts').innerHTML = level === 1
@@ -1469,12 +1469,12 @@ function frame() {
     level = nowLevel; levelDirty = false; updateCounts();
     const [one, two] = coarse ? ['tap', 'double-tap'] : ['click', 'double-click'];
     $('levelText').innerHTML = level === 3 && deep?.kind === 'face'
-      ? `<b>One aperture</b> · a 1.35 cm face, 13,500 wavelengths across · each wavefront carries one bit to the neighbor 182 m away · not to scale`
+      ? `<b>One aperture</b> · a 3.1 cm face, 31,000 wavelengths across · each sheet is one bit on its way to the neighbor 963 m away · not to scale`
       : level === 3
       ? `<b>One mind</b> · emulated synapse by synapse · ${NEURONS.toLocaleString()} of 8.6×10<sup>10</sup> neurons drawn, wired at random, not a connectome`
       : [`<b>Whole shell</b> · 220 AU radius · drag to orbit, ${one} a cell or backbone hub to inspect, ${two} to dive in`,
         `<b>One cell</b> · ${REAL.cellKm} km across · truncated octahedron of FCC nodes · ${one} a node to inspect, ${two} to dive in`,
-        `<b>One node</b> · 12 apertures, one per neighbor 182 m away · about ${Math.round(mindSet.perNode)} minds inside · ${one} a mind or aperture to inspect, ${two} to dive in`][level];
+        `<b>One node</b> · 12 apertures, one per neighbor 963 m away · about ${Math.round(mindSet.perNode)} minds inside · ${one} a mind or aperture to inspect, ${two} to dive in`][level];
     $('dive').textContent = ['Dive into a cell', 'Dive into a node', 'Dive into a mind', 'Deepest level'][level];
     $('dive').disabled = level === 3; $('up').disabled = level === 0; $('diveAp').hidden = level !== 2;
     if (level === 0 && (sel?.kind === 'node' || sel?.kind === 'mind' || sel?.kind === 'face')) clearSel();

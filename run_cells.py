@@ -16,7 +16,7 @@ from matplotlib.lines import Line2D
 
 from blackcloud.params import CloudParams, c, h, k_B, AU, kpc, Jy, L_sun, sigma_SB, LN2
 from blackcloud import cells, thermo, network as net, plotstyle as ps
-from blackcloud.observe import shell_transfer, modulation_amplitude
+from blackcloud.observe import shell_transfer, transparent_transfer, modulation_amplitude
 
 OUT = Path(__file__).parent / 'outputs'
 OUT.mkdir(exist_ok=True)
@@ -67,7 +67,9 @@ for b, col in zip(betas, cols):
     a1.loglog(lam[ok] * 1e6, lc[ok], color=col, lw=2, label=blab)
     a2.loglog(lam * 1e6, eta, color=col, lw=1.5, label=blab)
     o = cells.optimize(p, b, eta_max, lam_mat, stats=stats['fcc'])
-    a1.plot(o['lam'] * 1e6, o['l_cell'], 'o', color=col, mec='k')
+    o['feasible'] = bool(o['l_cell'] > o['d'])          # otherwise the links cannot feed even one node
+    if o['feasible']:
+        a1.plot(o['lam'] * 1e6, o['l_cell'], 'o', color=col, mec='k')
     o['leak_W'] = cells.leakage(p, o)
     res['optimum'][f'{b:.0e}'] = {k: (float(v) if np.isscalar(v) and not isinstance(v, str) else v)
                                    for k, v in o.items()}
@@ -154,7 +156,7 @@ ax.set(xlabel='length scale [m]', ylabel='characteristic time [s]', xlim=(1e-7, 
 ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.2))
 fig.canvas.draw()                                 # rotate the light-cone label to the line's on-screen slope
 (x0, y0), (x1, y1) = ax.transData.transform([(1e6, 1e6 / c), (1e8, 1e8 / c)])
-ax.text(3e6, 3e6 / c * 1e-6, 'light crossing x/c', rotation=np.degrees(np.arctan2(y1 - y0, x1 - x0)),
+ax.text(5e7, 5e7 / c * 1e-6, 'light crossing x/c', rotation=np.degrees(np.arctan2(y1 - y0, x1 - x0)),
         rotation_mode='anchor', fontsize=ps.SMALL, color='gray')
 ps.save(fig, OUT / 'fig10_scale_ladder.png')
 
@@ -352,10 +354,9 @@ res['workloads'] = {
                   energy_lifetime_J=p.covering * p.L_star * AGB_LIFETIME,
                   key_bits_searchable=np.log2(ops_total * AGB_LIFETIME / OPS_PER_TRIAL),
                   landauer_J_count_2_256=2.0 ** 256 * k_B * p.T_out * LN2,
-                  H_superstep_backbone=float(shell_transfer(1 / sync_bb, p.R_out)),
-                  H_superstep_backbone_bound=float(shell_transfer(1 / sync_bound, p.R_out)),
-                  H_superstep_mesh=float(shell_transfer(1 / sync_mesh, p.R_out)),
-                  H_cell_clock=float(shell_transfer(opt['f_cell'], p.R_out))),
+                  H_superstep_backbone=float(shell_transfer(1 / sync_bb, p.R_out, p.tau)),
+                  H_superstep_backbone_bound=float(shell_transfer(1 / sync_bound, p.R_out, p.tau)),
+                  H_superstep_mesh=float(shell_transfer(1 / sync_mesh, p.R_out, p.tau))),
     'stencil': dict(bits_per_halo_point=b_pt, bitops_per_update=c_pt, L_bandwidth=L_bw, L_latency=L_st,
                     points_per_node=L_st ** 3, step_s=step, updates_per_s=1 / step,
                     halo_time_s=6 * L_st ** 2 * b_pt / node_bw, points_total=pts_total,
@@ -371,19 +372,20 @@ N_MC = 20000
 x_mc = net.fibonacci_sphere(N_MC, np.random.default_rng(3))
 n_hat = np.array([0.3, -0.4, 0.866]); n_hat /= np.linalg.norm(n_hat)
 P_sim = np.logspace(-1, 2.5, 29) * day
-H_sim = modulation_amplitude(x_mc, n_hat, p.R_out, 1 / P_sim)
-H_ana = shell_transfer(1 / P_sim, p.R_out)
+H_sim = modulation_amplitude(x_mc, n_hat, p.R_out, 1 / P_sim, p.tau)
+H_ana = shell_transfer(1 / P_sim, p.R_out, p.tau)
 f = np.logspace(-3.5, 1.5, 2000) / day
-T_lc = 2 * p.R_out / c / day
+T_lc = p.R_out / c / day
 fig, ax = plt.subplots(figsize=(ps.W, 3.3))
 ax.axvspan(sync_bound / day, sync_mesh / day, color='C0', alpha=0.15, lw=0)
 ax.text(np.sqrt(sync_bound * sync_mesh) / day, 1.4e-3, 'global\nsupersteps', ha='center', va='bottom',
         fontsize=ps.SMALL, color='C0')
-ax.loglog(1 / f / day, shell_transfer(f, p.R_out), color='C0', label=r'analytic, $|\mathrm{sinc}(2fR/c)|$')
-ax.loglog(P_sim / day, H_sim, 'o', color='k', ms=3.5, label=f'simulated, {N_MC} cells')
+show = 1 / f / day > 0.4                          # the nulls crowd together at shorter periods
+ax.loglog((1 / f / day)[show], transparent_transfer(f, p.R_out)[show], color='gray', lw=0.8, label=r'transparent shell, $|\mathrm{sinc}(2fR/c)|$')
+ax.loglog(1 / f / day, shell_transfer(f, p.R_out, p.tau), color='C0', label=rf'opaque shell, $\tau = {p.tau:.1f}$')
+ax.loglog(P_sim / day, H_sim, 'o', color='k', ms=3.5, label=f'opaque, simulated with {N_MC} cells')
 ax.axvline(T_lc, color='gray', ls='--')
-ax.text(T_lc / 1.12, 1.4e-3, f'2R/c = {T_lc:.2f} d', rotation=90, ha='right', va='bottom',
-        fontsize=ps.SMALL, color='gray')
+ax.text(0.034, 1.4e-3, f'R/c = {T_lc:.2f} d\n(dashed)', ha='left', va='bottom', fontsize=ps.SMALL, color='gray')
 ax.axvline(p.mira_period / day, color='C3', ls=':')
 ax.text(p.mira_period / day * 1.12, 1.4e-3, 'Mira period', rotation=90, ha='left', va='bottom',
         fontsize=ps.SMALL, color='C3')

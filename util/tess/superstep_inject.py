@@ -2,9 +2,10 @@
 residuals and compare a broadband band-power detector with a periodogram line search.
 
 Signal: one burst per global superstep, Gaussian with the unresolved broadcast FWHM of the paper's fig5
-(backbone 1.6-4 d -> 2.8 d with snub-cube hubs; mesh 8-14 d -> 11 d), superstep periods from outputs/cells.json (9.4 d over
-the 24-hub backbone, between the 13.7 d TESS orbit and its second harmonic; 25.7 d over the mesh), 5% cycle-to-cycle
+(0.3 of the superstep period, as in the population search), superstep periods from outputs/cells.json (7.1 d over
+the 24-hub backbone, 12.7 d over the mesh; both lie near a harmonic of the 13.7 d TESS orbit), 5% cycle-to-cycle
 period jitter, random start phase, scaled to a given rms of the TESS flux. Injected before the cycle fit.
+xdra_superstep.json dates from the earlier tau = 1 design, whose supersteps were 9.4 d and 25.7 d.
 usage: python superstep_inject.py SCRATCH_DIR   (needs xdra_tess.parquet from load_xdra.py)"""
 import sys, json; sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
 import numpy as np, pandas as pd
@@ -12,8 +13,8 @@ from astropy.timeseries import LombScargle
 from cyc import load, fit
 S = sys.argv[1]; rng = np.random.default_rng(7)
 cells = json.load(open(__import__("pathlib").Path(__file__).parents[2] / "outputs" / "cells.json"))["workloads"]["cloud"]
-CASES = {"backbone": dict(P=cells["superstep_backbone_d"], fwhm=2.8, search=(0.085, 0.135)),
-         "mesh": dict(P=cells["superstep_mesh_d"], fwhm=11.0, search=(0.025, 0.06))}
+CASES = {k: dict(P=P, fwhm=0.3*P, search=(0.8/P, 1.25/P)) for k, P in
+         (("backbone", cells["superstep_backbone_d"]), ("mesh", cells["superstep_mesh_d"]))}
 
 t, _ = load(S); t0, t1 = t.mjd.min(), t.mjd.max(); T = t1 - t0
 t = t.sort_values("mjd").reset_index(drop=True); t["orbit"] = 0

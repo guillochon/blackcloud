@@ -13,18 +13,18 @@
   },
   "passive_continuum": {
     "dlnF_dlnL": 0.2621273160216064,
-    "semi_amplitude": 0.11058836230565479,
-    "lag_d": 1.270614032916139
+    "semi_amplitude": 0.110594415495697,
+    "lag_d": 2.1148484369877094
   },
   "thermostat_continuum": {
     "dlnF_dlnL": 1.0,
-    "semi_amplitude": 0.3999734437260675,
-    "lag_d": 1.270614032916139
+    "semi_amplitude": 0.3999953367645052,
+    "lag_d": 2.1148484369877094
   },
   "passive_continuum_band": {
     "nu_GHz": 100.0,
     "dlnF_dlnL": 0.2533998628654282,
-    "semi_amplitude": 0.10693497543267237
+    "semi_amplitude": 0.10694082865009018
   },
   "plateau": {
     "passive, traffic follows power": {

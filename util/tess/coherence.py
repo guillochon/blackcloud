@@ -1,14 +1,19 @@
 """TESS vs ZTF cross-band coherence of Mira-cycle residuals for X Dra, plus leak injection.
 
-Leak model (notes/tess-spectral-search.md): red-band-only stochastic excess, PSD ~ sinc^2(2 f R/c) / (1 + (f/f_c)^2),
-R/c = 1.27 d, f_c = v/(pi R) with v = 0.38c -> 0.095 1/d.  Injected into TESS only, before the cycle fit.
+Leak model (research/tess-spectral-search.md): red-band-only stochastic excess, PSD ~ H(f)^2 / (1 + (f/f_c)^2), with H the
+light-travel transfer of the opaque shell (blackcloud.observe) and f_c = v/(pi R) for the relay speed v in outputs/cells.json.
+xdra_coherence.json dates from the earlier transparent-shell model, H = |sinc(2 f R/c)| and v = 0.38c (f_c = 0.095 1/d).  Injected into TESS only, before the cycle fit.
 """
 import sys; sys.path.insert(0, sys.argv[1])
 import numpy as np, pandas as pd, json
+from pathlib import Path; ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(Path(__file__).parent))
 from cyc import load, fit
+from blackcloud.params import CloudParams; from blackcloud.observe import shell_transfer
 S = sys.argv[1]; rng = np.random.default_rng(42)
 BANDS = {"A 0.03-0.25": (0.03, 0.25), "B 0.25-0.5": (0.25, 0.5)}
-RC, FC = 1.27, 0.38/(np.pi*1.27)
+P_ = CloudParams(); RC = P_.light_radius_time/86400
+FC = json.load(open(ROOT/'outputs'/'cells.json'))['workloads']['cloud']['mesh_speed_c']/(np.pi*RC)
+_fg = np.linspace(0, 50, 5001); _H2 = shell_transfer(_fg/86400, P_.R_out, P_.tau)**2
 
 t, z = load(S); t0, t1 = t.mjd.min(), t.mjd.max(); T = t1 - t0
 # orbit id: split each sector at its largest internal gap
@@ -63,7 +68,7 @@ def paired(tb, rT, tz, rz, half=0.25):
 def leak(tt, rms):
     dt = 0.01; n = int(np.ceil((tt.max() - tt.min())/dt)) + 1
     n2 = 1 << int(np.ceil(np.log2(2*n)))
-    f = np.fft.rfftfreq(n2, dt); P = np.sinc(2*f*RC)**2/(1 + (f/FC)**2)
+    f = np.fft.rfftfreq(n2, dt); P = np.interp(f, _fg, _H2)/(1 + (f/FC)**2)
     s = np.fft.irfft(np.sqrt(P)*(rng.normal(size=f.size) + 1j*rng.normal(size=f.size)), n2)[:n]
     s *= rms/np.std(s); return np.interp(tt, tt.min() + dt*np.arange(n), s)
 

@@ -2,8 +2,9 @@
 for a natural dust envelope and for engineered shells under different scheduling choices.
 Writes outputs/mira_submm.json and outputs/fig12_mind_scheduling.png.
 
-Light travel: a thin shell of radius r answers a modulation at frequency f with the complex
-transfer sinc(2 f r / c) exp(-2 pi i f r / c) (delays uniform on [0, 2r/c], mean r/c).
+Light travel: a transparent dust shell of radius r answers a modulation at frequency f with the complex
+transfer sinc(2 f r / c) exp(-2 pi i f r / c) (delays uniform on [0, 2r/c], mean r/c). The engineered shell
+is opaque, so only its near side is seen (observe.multipole_transfer; mean delay r/3c).
 """
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from blackcloud.params import CloudParams, c, h, k_B, AU, day
-from blackcloud import thermo, plotstyle as ps
+from blackcloud import observe, thermo, plotstyle as ps
 
 OUT = Path(__file__).parent / 'outputs'
 p = CloudParams()
@@ -64,7 +65,7 @@ res['natural'] = dict(
     lag_d=float(-np.angle(H) / (2 * np.pi * f) / day))
 
 # --- engineered shells: continuum at 850 um (single radius, lag R/c) ---
-H_eng = shell_transfer(p.R_out)
+H_eng = np.conj(observe.multipole_transfer(f, p.R_out, p.tau)[0]) * np.exp(-2j * np.pi * f * p.R_out / c)
 alpha_passive = float(rj_response(T, 0.25))
 res['passive_continuum'] = dict(dlnF_dlnL=alpha_passive, semi_amplitude=semi_amp(alpha_passive) * abs(H_eng),
                                 lag_d=float(-np.angle(H_eng) / (2 * np.pi * f) / day))

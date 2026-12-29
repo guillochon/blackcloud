@@ -3,19 +3,22 @@
 Design assumptions (all optional knobs):
   * Nodes sit on a 3D lattice inside a shell of thickness dR and intercept starlight with
     total radial covering tau.  A convex node of surface S has mean projected area S/4
-    (Cauchy), so covering fixes the node surface density:  n S = 4 tau / dR.
-  * A node has one flat aperture per nearest neighbor (z faces of area A each, S = z A),
-    and each link is Fresnel-matched (d = A / lambda): one spatial mode, no path loss.
+    (Cauchy), so covering fixes the node surface density:  n S = 4 tau / dR.  Shadows overlap at
+    random, so tau = -ln(1 - covering).
+  * A node has one flat aperture per nearest neighbor (z ports of area A each, S = z A / phi,
+    with phi < 1 only for BCC, whose six square faces carry no port), and each link is
+    Fresnel-matched (d = A / lambda). It captures 61% of the transmitted power (fresnel_spill).
   * A link carries b = f_B * nu bits/s (fractional bandwidth f_B, ~1 bit per mode per Hz).
 
 Consequences derived here:
-  * node spacing   d = kappa^(3/2) sqrt(z lambda dR / (4 tau))
-  * bisection bandwidth per unit area   sigma_b = tau f_B c / (dR lambda^2)   (lattice-free)
+  * node spacing   d = kappa^(3/2) sqrt(z lambda dR / (4 tau phi))
+  * bisection bandwidth per unit area   sigma_b = phi tau f_B c / (dR lambda^2)   (lattice-free but for phi)
   * bandwidth-balanced (Rent) cell size, where a region's boundary bandwidth equals
     beta times the bit operations inside it:
         l_cell = 2 tau f_B c kT ln2 / (beta F lambda^2),   F = absorbed flux per area
     which depends on neither the lattice nor the shell thickness.
 """
+from functools import lru_cache
 import numpy as np
 from scipy.optimize import brentq
 from scipy.sparse import coo_matrix
@@ -84,9 +87,25 @@ def lattice_stats(name, K=9, n_dirs=2000, seed=0):
     u = np.random.default_rng(seed).standard_normal((n_dirs, 3))
     u /= np.linalg.norm(u, axis=1, keepdims=True)
     cross = 0.5 * n * np.abs(vecs @ u.T).sum(0) / n ** (2 / 3)
-    return dict(z=len(steps), kappa=kappa, stretch_mean=float(stretch.mean()),
+    return dict(z=len(steps), kappa=kappa, port_fraction=port_fraction(name), stretch_mean=float(stretch.mean()),
                 stretch_max=float(stretch.max()), sigma_hat_mean=float(cross.mean()),
                 sigma_hat_min=float(cross.min()), d_nn=d_nn, n=n)
+
+
+def port_fraction(name):
+    """Share of the Wigner-Seitz cell's surface that faces a nearest neighbor and so carries a port."""
+    L = LATTICES[name]
+    dirs = _steps(L) @ L['P'].T
+    r = np.linalg.norm(dirs, axis=1)
+    dirs = dirs / r[:, None]
+    P = L['P']
+    g = np.arange(-2, 3)
+    X = np.stack(np.meshgrid(g, g, g, indexing='ij'), -1).reshape(-1, 3) @ P.T
+    vor = Voronoi(X)
+    center = int(np.argmin(np.linalg.norm(X, axis=1)))
+    faces, _ = _faces(vor.vertices[vor.regions[vor.point_region[center]]])
+    total = sum(A for _, A in faces)
+    return float(sum(A for u, A in faces if (dirs @ u).max() > 1 - 1e-6) / total)
 
 
 def wigner_seitz(name):
@@ -232,29 +251,36 @@ def cell_shapes(n_rot=3000):
 
 
 # --- link energetics -------------------------------------------------------------------------
-def energy_per_bit(nu, T, margin=2.0):
-    """Coherent-detection cost per bit at the noise floor hnu(n+1) = hnu/(1-exp(-hnu/kT)),
-    times a practical margin, plus ~kT ln2 to relay (decode/re-encode)."""
+def transmit_energy_per_bit(nu, T, margin=2.0, coupling=None):
+    """Radiated energy per bit: the coherent-detection noise floor hnu(n+1) = hnu/(1-exp(-hnu/kT)) at the
+    receiver, times a practical margin, over the fraction of the beam that a Fresnel-matched link captures."""
+    coupling = 1 - fresnel_spill(1.0) if coupling is None else coupling
     x = h * nu / (k_B * T)
-    return margin * LN2 * h * nu / -np.expm1(-x) + k_B * T * LN2
+    return margin * LN2 * h * nu / -np.expm1(-x) / coupling
+
+
+def energy_per_bit(nu, T, margin=2.0, coupling=None):
+    """Transmitted energy per bit plus ~kT ln2 to relay (decode/re-encode)."""
+    return transmit_energy_per_bit(nu, T, margin, coupling) + k_B * T * LN2
 
 
 # --- cell design ---------------------------------------------------------------------------
-def design(p, lam, dR, beta, lattice='fcc', tau=1.0, f_B=0.1, tau_p=1e-6, hops_local=2.0,
+def design(p, lam, dR, beta, lattice='fcc', tau=None, f_B=0.1, tau_p=1e-6, hops_local=2.0,
            stats=None):
     st = stats or lattice_stats(lattice)
-    z, kappa, s_L = st['z'], st['kappa'], st['stretch_mean']
+    z, kappa, s_L, phi = st['z'], st['kappa'], st['stretch_mean'], st['port_fraction']
+    tau = p.tau if tau is None else tau
     nu = c / lam
     T = p.T_out
     F = p.covering * p.L_star / (4 * np.pi * p.R_out ** 2)
     kTln2 = k_B * T * LN2
     cdot_v = F / (dR * kTln2)                       # bit ops per s per m^3
 
-    d = kappa ** 1.5 * np.sqrt(z * lam * dR / (4 * tau))
+    d = kappa ** 1.5 * np.sqrt(z * lam * dR / (4 * tau * phi))
     n = (kappa / d) ** 3
     A = lam * d                                      # Fresnel-matched face area
     b = f_B * nu
-    sigma_b = tau * f_B * c / (dR * lam ** 2)
+    sigma_b = phi * tau * f_B * c / (dR * lam ** 2)
     l_cell = 2 * sigma_b / (beta * cdot_v)
     t_hop = d / c + tau_p
     v = d / t_hop
@@ -270,6 +296,7 @@ def design(p, lam, dR, beta, lattice='fcc', tau=1.0, f_B=0.1, tau_p=1e-6, hops_l
                 P_cell=F * vol / dR, ops_cell=cdot_v * vol,
                 E_bit=E_bit, E_bit_over_kTln2=E_bit / kTln2,
                 eta_comm=beta * hops_local * E_bit / kTln2,
+                eta_radiated=beta * hops_local * transmit_energy_per_bit(nu, T) / kTln2,
                 energy_per_bit_m=s_L * E_bit / d)
 
 
@@ -297,8 +324,10 @@ def optimize(p, beta, eta_max=0.01, lam_material=1e-6, cells_per_side=10, dR_max
     # d ∝ sqrt(dR): solve for dR giving d_target
     dR = (d_target / probe['d']) ** 2 * 1.0
     dR = min(dR, dR_max_frac * p.R_out)
-    # at least one layer of nodes: d <= dR  <=>  dR >= kappa^3 z lambda / (4 tau)
-    dR = max(dR, st['kappa'] ** 3 * st['z'] * lam / (4 * kw.get('tau', 1.0)))
+    # one layer cannot cover more than the whole sky, so covering tau needs at least tau layers:
+    # d <= dR / tau  <=>  d >= kappa^3 z lambda / (4 phi)
+    tau = kw.get('tau') or p.tau
+    dR = max(dR, tau * st['kappa'] ** 3 * st['z'] * lam / (4 * st['port_fraction']))
     return design(p, lam, dR, beta, lattice, stats=st, **kw)
 
 
@@ -312,16 +341,26 @@ def prolate_lambda0(c, n=200):
     return np.linalg.eigvalsh(M)[-1]
 
 
+@lru_cache(maxsize=None)
 def fresnel_spill(N_F=1.0):
     """Power not captured between two facing square apertures of area A at distance d with
     Fresnel number N_F = A/(lambda d).  The problem separates per axis with c = (pi/2) N_F."""
     return 1 - prolate_lambda0(np.pi / 2 * N_F) ** 2
 
 
-def leakage(p, des, spill=None, tau=1.0):
-    """Comm power escaping the shell: diffraction spill of local links (derived for the
-    Fresnel-matched links of the design unless given), escaping through the outer covering
-    (sources spread uniformly in optical depth)."""
+def escape_fraction(tau):
+    """Fraction of light emitted isotropically and uniformly in optical depth that leaves a thin
+    spherical shell of radial optical depth tau. Light sent inward crosses the cavity and meets the
+    shell once more at the same inclination mu:
+        (1/2 tau) int_0^1 mu (1 - e^(-tau/mu)) (1 + e^(-tau/mu)) dmu  ->  1 at tau = 0, 1/(4 tau) at large tau."""
+    x, w = np.polynomial.legendre.leggauss(400)
+    mu, w = (x + 1) / 2, w / 2
+    return float(np.sum(w * mu * -np.expm1(-2 * tau / mu)) / (2 * tau))
+
+
+def leakage(p, des, spill=None, tau=None):
+    """Comm power escaping the shell: diffraction spill of the radiated part of the local link power,
+    attenuated by the covering."""
     spill = fresnel_spill(1.0) if spill is None else spill
-    f_esc = (1 - np.exp(-tau)) / (2 * tau)
-    return des['eta_comm'] * p.covering * p.L_star * spill * f_esc
+    tau = p.tau if tau is None else tau
+    return des['eta_radiated'] * p.covering * p.L_star * spill * escape_fraction(tau)

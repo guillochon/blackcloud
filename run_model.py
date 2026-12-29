@@ -7,7 +7,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 from blackcloud.params import CloudParams, c, AU, day, kpc, Jy, L_sun, k_B, LN2, M_earth, yr
-from blackcloud import thermo, network as net, observe as obs, plotstyle as ps
+from blackcloud import cells, thermo, network as net, observe as obs, plotstyle as ps
 
 OUT = Path(__file__).parent / 'outputs'
 OUT.mkdir(exist_ok=True)
@@ -162,7 +162,7 @@ fig.colorbar(s, ax=axs, orientation='horizontal', fraction=0.07, pad=0.06, aspec
 ps.save(fig, OUT / 'fig4_propagation.png')
 
 # ============ 6. What an observer sees of one broadcast wave =========================
-t_grid = np.arange(-5, 25, 0.02) * day
+t_grid = np.arange(-5, 40, 0.02) * day
 fig, axs = plt.subplots(1, 2, figsize=(ps.W, 2.9), sharey=True)
 res['broadcast_observed_fwhm_d'] = {}
 for ax, (name, (x, ta, hubs)) in zip(axs, arch.items()):
@@ -171,19 +171,23 @@ for ax, (name, (x, ta, hubs)) in zip(axs, arch.items()):
         a = np.radians(ang)
         perp = np.cross(s_dir, [0, 0, 1.0]); perp /= np.linalg.norm(perp)
         n_hat = np.cos(a) * s_dir + np.sin(a) * perp
-        lc = obs.observed_burst(x, ta, n_hat, R, t_grid, width=0.25 * day)
+        lc = obs.observed_burst(x, ta, n_hat, R, t_grid, width=0.25 * day, tau=p.tau)
         ax.plot(t_grid / day, lc / lc.max(), label=f'{ang}°')
         above = t_grid[lc >= 0.5 * lc.max()]
         res['broadcast_observed_fwhm_d'][f'{name}_{ang}deg'] = float((above.max() - above.min()) / day)
-    ax.set(title=name, xlabel='observed time [days]', ylim=(0, 1.3), xlim=(-5, 25))
+    ax.set(title=name, xlabel='observed time [days]', ylim=(0, 1.3), xlim=(-5, 32))
 axs[0].set_ylabel('normalized in-band flux')
 axs[1].legend(title='from source', loc='upper right', title_fontsize=ps.SMALL, columnspacing=1.0)
 fig.tight_layout(w_pad=0.8); ps.save(fig, OUT / 'fig5_broadcast_lightcurves.png')
 
 # ============ 7. Light-travel smearing (fig6 is drawn in run_cells.py, beside the supersteps) ===
-res['time_domain'] = {'2R_over_c_d': 2 * R / c / day,
-                      'amplitude_retained_at_1d': float(obs.shell_transfer(1 / day, R)),
-                      'amplitude_retained_at_mira': float(obs.shell_transfer(1 / p.mira_period, R))}
+res['time_domain'] = {'tau': p.tau, '2R_over_c_d': 2 * R / c / day, 'R_over_c_d': R / c / day,
+                      'near_side_flux_fraction': float(obs.visibility(np.linspace(0, 1, 20001), p.tau).mean() / 2),
+                      'amplitude_retained_at_1d': obs.shell_transfer(1 / day, R, p.tau),
+                      'amplitude_retained_at_2R_over_c': obs.shell_transfer(c / (2 * R), R, p.tau),
+                      'transparent_amplitude_at_1d': float(obs.transparent_transfer(1 / day, R)),
+                      'low_ell_transfer_at_zero_frequency': [float(abs(obs.multipole_transfer(1e-12, R, p.tau, l)[0])) for l in range(5)],
+                      'amplitude_retained_at_mira': obs.shell_transfer(1 / p.mira_period, R, p.tau)}
 
 # ============ 8. Comm-band spectrum ===================================================
 nu_s = np.linspace(p.nu_comm * 5 / 6, p.nu_comm * 7 / 6, 20000)
@@ -193,7 +197,7 @@ nu_z = np.linspace(edge - 4 * edge * p.v_exp / c, edge + 4 * edge * p.v_exp / c,
 Tcz, Ttz = obs.comm_band_spectrum(nu_z, p)
 fig, (a1, a2) = plt.subplots(1, 2, figsize=(ps.W, 2.8), sharey=True)
 a1.plot(nu_s / 1e9, Tc, 'k--', label='thermal only')
-a1.plot(nu_s / 1e9, Tt, 'C0', label=f'with traffic (SNR = {p.snr_design:g})')
+a1.plot(nu_s / 1e9, Tt, 'C0', label='traffic fills all modes')
 a1.set(xlabel='frequency [GHz]', ylabel='brightness temperature [K]', ylim=(0, 1.35 * Tt.max()))
 a1.legend(loc='upper left')
 a2.plot((nu_z - edge) / 1e6, Ttz, 'C0')
@@ -203,7 +207,10 @@ a2.legend(loc='upper right')
 fig.tight_layout(w_pad=0.8); ps.save(fig, OUT / 'fig7_comm_band.png')
 
 P_leak = obs.comm_leak_power(p)
-res['comm_leak'] = {'P_leak_W': P_leak, 'P_leak_over_L': P_leak / L_abs,
+fill = obs.comm_mode_filling(p.lam_comm, d0, 1 - cells.fresnel_spill(1.0))
+res['comm_leak'] = {'P_leak_W': P_leak, 'mode_filling_directed_links': fill,
+                    'P_leak_directed_W': P_leak * fill,
+                    'F_directed_1kpc_Jy': P_leak * fill / p.B_comm / (4 * np.pi * kpc ** 2) / Jy, 'P_leak_over_L': P_leak / L_abs,
                     'P_leak_over_P_comm': P_leak / P_comm,
                     'band_edge_smear_MHz': edge * p.v_exp / c / 1e6,
                     'excess_Tb_K': p.snr_design * T}

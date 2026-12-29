@@ -44,14 +44,13 @@ class CloudParams:
     # internal communications (millimeter wave, the 3 mm carrier of Laughlin et al.)
     nu_comm: float = 100e9              # Hz, band center
     B_comm: float = 10e9                # Hz, total band in use
-    node_aperture: float = 20.0         # m, side of a mesh node's phased tile
+    node_aperture: float = 12.5         # m, side of a mesh node's phased tile (the face the covering fixes at 3 mm)
     hub_aperture: float = 10e3          # m, side of a backbone hub aperture
     tau_proc: float = 1e-3              # s, store-and-forward latency per mesh hop
     tau_hub: float = 3600.0             # s, processing latency at a backbone hub
     eta_comm: float = 0.01              # fraction of power spent on communication
     snr_design: float = 1.0             # per-mode SNR the links run at (low-SNR = efficient)
     link_margin: float = 2.0            # practical overhead above the Shannon limit
-    tau_band: float = 30.0              # in-band (comm) optical depth of the shell
 
     distances_kpc: tuple = (0.5, 1.0, 3.0, 8.0)
 
@@ -59,6 +58,13 @@ class CloudParams:
     @property
     def lam_comm(self):
         return c / self.nu_comm
+
+    @property
+    def tau(self):
+        """Radial covering optical depth. The star is an extended source: its penumbra spreads the shadow
+        of a node over many node widths within one hop, so layers intercept light independently and
+        covering = 1 - exp(-tau)."""
+        return -np.log1p(-self.covering)
 
     @property
     def T_out(self):
