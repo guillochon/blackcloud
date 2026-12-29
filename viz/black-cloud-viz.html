@@ -84,7 +84,7 @@ button.primary { border-color: rgba(79, 216, 255, 0.5); }
 .seg button + button { border-left: 1px solid var(--panel-edge); }
 label.ctl { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 input[type=range] { width: 100%; accent-color: var(--comm); }
-#chart { width: 100%; height: 86px; display: block; background: rgba(0, 0, 0, 0.25); border-radius: 4px; }
+.chart { width: 100%; height: 86px; display: block; background: rgba(0, 0, 0, 0.25); border-radius: 4px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); }
 .legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 1px; }
 .note { font-size: 11px; color: var(--muted); }
@@ -101,7 +101,7 @@ input[type=range] { width: 100%; accent-color: var(--comm); }
   .panel-body { gap: 8px; }
   button, select { padding: 5px 7px; font-size: 12px; }
   .counts { font-size: 11px; }
-  #chart { height: 58px; }
+  .chart { height: 58px; }
   .note, .legend { display: none; }
   .seg { display: flex; width: 100%; }
   .seg button { flex: 1 1 0; }
@@ -141,6 +141,21 @@ input[type=range] { width: 100%; accent-color: var(--comm); }
   <div class="counts" id="counts" aria-live="polite"></div>
 
   <div>
+    <div class="eyebrow" style="margin-bottom:4px">View</div>
+    <div class="seg" role="group" aria-label="View">
+      <button id="vCut" aria-pressed="true">Cutaway</button>
+      <button id="vOut" aria-pressed="false">Outside view</button>
+    </div>
+  </div>
+  <div id="obsBox" hidden>
+    <div class="eyebrow" style="margin-bottom:4px">Superstep signal over time</div>
+    <canvas id="obsChart" class="chart" width="620" height="172" aria-label="Share of cells passing superstep traffic over one superstep, in the cloud and as seen from this direction"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--muted)"></i>In the cloud</span>
+      <span><i style="background:var(--comm)"></i>As seen from here</span>
+    </div>
+  </div>
+  <div>
     <div class="eyebrow" style="margin-bottom:4px">Shell design</div>
     <div class="seg" role="group" aria-label="Shell design">
       <button id="mPassive" aria-pressed="true">Passive</button>
@@ -164,7 +179,7 @@ input[type=range] { width: 100%; accent-color: var(--comm); }
   </div>
   <div>
     <div class="eyebrow" style="margin-bottom:4px">3 mm band over the Mira cycle, if links are undirected</div>
-    <canvas id="chart" width="620" height="172" aria-label="Star luminosity, 3 mm continuum and communication plateau over time"></canvas>
+    <canvas id="chart" class="chart" width="620" height="172" aria-label="Star luminosity, 3 mm continuum and communication plateau over time"></canvas>
     <div class="legend">
       <span><i style="background:var(--heat)"></i>Star L</span>
       <span><i style="background:var(--cont)"></i>3 mm continuum</span>
@@ -193,7 +208,7 @@ input[type=range] { width: 100%; accent-color: var(--comm); }
       </select>
     </label>
   </div>
-  <p class="note" style="margin:0">Not to scale. One 400-day Mira cycle plays in 40 s. Superstep signals keep their true relative speeds, one day of travel per 1.5 s. The star is drawn about ten times too large and the nodes about 4,000 times too large for their spacing. The real shell is opaque, so a distant observer sees only its near side, and light travel smears its activity over 1.3 days. The 3 mm plateau appears only if nodes radiate in all directions; directed links leak far too little to detect. Click to select, double-click to dive in.</p>
+  <p class="note" style="margin:0">Not to scale. One 400-day Mira cycle plays in 40 s. Superstep signals keep their true relative speeds, one day of travel per 1.5 s. The star is drawn about ten times too large and the nodes about 4,000 times too large for their spacing. The shell is drawn at its real thickness, 7.7 AU. It is opaque (optical depth 5.3), so the outside view shows only the outer layers of the near side, and light from the edge of the disk arrives 1.27 days after light from its center. The cutaway ignores both effects to show the star and the backbone, as does the view after diving in, because one cell is almost perfectly transparent. The 3 mm plateau appears only if nodes radiate in all directions; directed links leak far too little to detect. Click to select, double-click to dive in.</p>
   </div>
 </section>
 </div>
@@ -223,6 +238,10 @@ const MINDSETS = {
 };
 let mindSet = MINDSETS.fid;
 const R = 100;                 // shell radius in scene units (220 AU)
+// The shell's optical depth and thickness (outputs/cells.json: fiducial optimum) and the light time over
+// one radius. A cell at depth x (0 outer surface, 1 inner) and angle cosine mu to the observer is seen
+// through exp(-TAU x / mu); averaged over depth this is the visibility V(mu) of the paper's observer model.
+const TAU = 5.298, THICK = 7.74 / 220, RC_DAYS = 220 / 173.14;
 const MIRA_PERIOD = 40;        // s of animation per 400-day cycle
 // Global superstep, as in run_cells.py: every cell's result is gathered to a root hub and the reduced
 // result broadcast back. Signals keep their true relative speeds, one day of travel per 1.52 s of
@@ -253,7 +272,7 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.minDistance = 0.0005; controls.maxDistance = 900;   // close enough to sit beside one mind
 
-const state = { mode: 0, sched: 0, speed: 1.5, paused: false, t: 0 };
+const state = { outside: false, outAmt: 0, mode: 0, sched: 0, speed: 1.5, paused: false, t: 0 };
 const coarse = window.matchMedia('(pointer: coarse)').matches;
 const phoneish = Math.min(window.innerWidth, window.innerHeight) < 600;
 if (phoneish) $('quality').value = '60000';
@@ -271,7 +290,8 @@ const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
     pos.set([3000 * s * Math.cos(th), 3000 * u, 3000 * s * Math.sin(th)], i * 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8c90a0, size: 1.4, sizeAttenuation: false, transparent: true, opacity: 0.55 })));
+  const bg = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8c90a0, size: 1.4, sizeAttenuation: false, transparent: true, opacity: 0.55 }));
+  bg.renderOrder = -2; scene.add(bg);
 }
 
 // ---------- the star ----------
@@ -313,15 +333,42 @@ const cityUniforms = {
   uRoot: { value: new THREE.Vector3(0, 1, 0) }, uHubs: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) },
   uHubT: { value: new Array(24).fill(0) },
   uExchange: { value: 0 }, uFocusDir: { value: new THREE.Vector3(0, 1, 0) }, uFocusAmt: { value: 0 },
-  uWorld: { value: 1.2 }, uViewH: { value: 800 }, uCamDir: { value: new THREE.Vector3(0, 0, 1) }
+  uWorld: { value: 1.2 }, uViewH: { value: 800 }, uCamDir: { value: new THREE.Vector3(0, 0, 1) },
+  uOut: { value: 0 },   // 0 cutaway, 1 outside view
+  // the superstep before this one, still on its way to the observer from the edge of the disk
+  uRootP: { value: new THREE.Vector3(0, 1, 0) }, uHubTP: { value: new Array(24).fill(0) }, uTgP: { value: 0 }, uPeriodP: { value: 0 }, uPrevOk: { value: 0 }
 };
+// The global superstep at one place on the shell, in days since it began: the broadcast leaves the root at
+// uTg and reaches this cell b0 later, over the hub that delivers it first or over the mesh alone; the
+// gather is the time reverse, so the cell's result leaves at uTg - b0 (g) and the broadcast arrives at
+// uTg + b0 (b). w: traffic passing now; got: the result has arrived. In the outside view each cell is
+// seen as it was, its light arriving (R/c)(1 - mu) after light from the center of the disk.
+const SUPERSTEP_GLSL = `
+    uniform float uNow, uOmega, uMeshOnly, uTg, uOut, uTgP, uPeriodP, uPrevOk;
+    uniform vec3 uRoot, uRootP, uHubs[24]; uniform float uHubT[24], uHubTP[24];
+    float reach(vec3 dir, vec3 root, float hubT[24]){
+      if (uMeshOnly > 0.5) return acos(clamp(dot(dir, root), -1.0, 1.0)) / uOmega;
+      float b = 1e9; for (int h = 0; h < 24; h++) b = min(b, hubT[h] + acos(clamp(dot(dir, uHubs[h]), -1.0, 1.0)) / uOmega);
+      return b;
+    }
+    void add(float now, float b0, float tg, inout float w, inout float got){
+      float g = tg - b0, b = tg + b0;
+      w += smoothstep(-${SS.idle.toFixed(2)}, -0.1, now) * (exp(-pow((now - g) / 0.3, 2.0)) + exp(-pow((now - b) / 0.3, 2.0)));
+      got += smoothstep(b - 0.1, b + 0.1, now) * (1.0 - smoothstep(2.0 * tg, 2.0 * tg + ${SS.idle.toFixed(2)}, now));   // fades before the next superstep
+    }
+    void superstep(vec3 dir, float mu, out float w, out float got){
+      float now = uNow - uOut * ${RC_DAYS.toFixed(4)} * (1.0 - max(mu, 0.0));
+      w = 0.0; got = 0.0;
+      if (now > -${SS.idle.toFixed(2)}) add(now, reach(dir, uRoot, uHubT), uTg, w, got);
+      if (now < 0.6 && uPrevOk > 0.5) add(now + uPeriodP, reach(dir, uRootP, uHubTP), uTgP, w, got);   // the previous one is still arriving
+    }`;
 const cityMat = new THREE.ShaderMaterial({
   uniforms: cityUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `
     attribute vec4 aSeed;        // x phase, y rhythm freq, z size jitter, w hub flag
     uniform float uTime, uL, uMode, uSched, uExchange, uFocusAmt, uWorld, uViewH;
-    uniform float uNow, uOmega, uMeshOnly, uTg; uniform vec3 uRoot, uFocusDir, uCamDir;
-    uniform vec3 uHubs[24]; uniform float uHubT[24];
+    uniform vec3 uFocusDir, uCamDir;
+    ${SUPERSTEP_GLSL}
     varying vec3 vColor; varying float vAlpha;
     void main(){
       vec3 dir = normalize(position);
@@ -331,33 +378,46 @@ const cityMat = new THREE.ShaderMaterial({
       vec3 heat = mix(vec3(0.30,0.05,0.02), vec3(0.95,0.32,0.10), clamp((tShift - 0.85) / 0.3, 0.0, 1.0)) * (0.35 + 0.35*uL);
       // traffic: follows available power (L^3/4 passive, L thermostat) or held steady
       float traffic = uSched < 0.5 ? (uMode < 0.5 ? pow(uL, 0.75) : uL) : 1.0;
-      float flick = 0.5 + 0.5 * sin(6.2831853 * (aSeed.y * uTime + aSeed.x));
+      // one dot stands for 1e22 or more cells with unrelated phases, so from outside its own rhythm averages out
+      float flick = 0.5 + 0.5 * (1.0 - uOut) * sin(6.2831853 * (aSeed.y * uTime + aSeed.x));
       vec3 comm = vec3(0.22, 0.80, 1.0) * traffic * (0.25 + 0.55 * flick);
-      // global superstep, in days since it began: the broadcast leaves the root at uTg and reaches this
-      // cell b0 later, over the hub that delivers it first or over the mesh alone; the gather is the
-      // time reverse, so this cell's result leaves at uTg - b0 (g) and the broadcast arrives at uTg + b0 (b)
-      float b0;
-      if (uMeshOnly > 0.5) b0 = acos(clamp(dot(dir, uRoot), -1.0, 1.0)) / uOmega;
-      else { b0 = 1e9; for (int h = 0; h < 24; h++) b0 = min(b0, uHubT[h] + acos(clamp(dot(dir, uHubs[h]), -1.0, 1.0)) / uOmega); }
-      float g = uTg - b0, b = uTg + b0;
-      float w = exp(-pow((uNow - g) / 0.3, 2.0)) + exp(-pow((uNow - b) / 0.3, 2.0));
-      float got = smoothstep(b - 0.1, b + 0.1, uNow);            // the result has arrived
-      vec3 col = heat + comm + vec3(0.85, 0.95, 1.0) * w * 2.2 + vec3(0.3, 0.75, 1.0) * got * 0.5 + aSeed.w * uExchange * vec3(0.8, 0.9, 1.0) * 1.6;
+      float mu = dot(dir, normalize(cameraPosition - position)), w, got;
+      superstep(dir, mu, w, got);
+      vec3 col = heat + comm + vec3(0.85, 0.95, 1.0) * w * 2.2 + vec3(0.3, 0.75, 1.0) * got * 0.5 + aSeed.w * uExchange * (1.0 - uOut) * vec3(0.8, 0.9, 1.0) * 1.6;
       float facing = smoothstep(-0.35, 0.35, dot(dir, uCamDir));
       float fa = acos(clamp(dot(dir, uFocusDir), -1.0, 1.0));
-      vAlpha = (0.30 + 0.70 * facing) * (1.0 - uFocusAmt * (1.0 - smoothstep(0.015, 0.05, fa))) * (1.0 - 0.6 * uFocusAmt);
+      // cutaway: far side dimmed. Outside: the light that gets out from depth x at this angle. The dots crowd
+      // together toward the edge as 1/mu and are seen to a depth of mu/tau, so the disk is evenly bright.
+      float x = clamp((1.0 - length(position) / ${R.toFixed(1)}) / ${THICK.toFixed(5)}, 0.0, 1.0);
+      float seen = mu > 0.0 ? exp(-${TAU.toFixed(3)} * x / max(mu, 1e-3)) : 0.0;
+      vAlpha = mix(0.30 + 0.70 * facing, 0.55 * seen, uOut) * (1.0 - uFocusAmt * (1.0 - smoothstep(0.015, 0.05, fa))) * (1.0 - 0.6 * uFocusAmt);
       vColor = col;
-      float world = uWorld * (0.8 + 0.4 * aSeed.z) * (1.0 + 1.2 * w + 1.4 * aSeed.w);
-      gl_PointSize = max(1.5, world * projectionMatrix[1][1] * uViewH * 0.5 / -mv.z);
-      gl_Position = projectionMatrix * mv;
+      float world = uWorld * (0.8 + 0.4 * aSeed.z) * (1.0 + 1.2 * w + 1.4 * aSeed.w * (1.0 - uOut)) * mix(1.0, 1.6, uOut);
+      gl_PointSize = vAlpha < 0.004 ? 0.0 : max(1.5, world * projectionMatrix[1][1] * uViewH * 0.5 / -mv.z);
+      gl_Position = vAlpha < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
     }`,
   fragmentShader: `
     varying vec3 vColor; varying float vAlpha;
     void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
       float a = smoothstep(0.5, 0.05, d); gl_FragColor = vec4(vColor * a * vAlpha, a * vAlpha); }`
 });
+// In the outside view the 1e28 cells blend into one opaque, evenly bright disk that hides the star, the
+// cavity and the sky behind it. The dots sit on top of it as a sample of the cells.
+const surface = new THREE.Mesh(new THREE.SphereGeometry(R, 160, 120), new THREE.ShaderMaterial({
+  uniforms: cityUniforms, transparent: true, depthWrite: false,
+  vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform float uL, uMode, uSched; varying vec3 vP;
+    ${SUPERSTEP_GLSL}
+    void main(){
+      vec3 dir = normalize(vP); float w, got; superstep(dir, dot(dir, normalize(cameraPosition - vP)), w, got);
+      float tShift = uMode < 0.5 ? pow(uL, 0.25) : 1.0, traffic = uSched < 0.5 ? (uMode < 0.5 ? pow(uL, 0.75) : uL) : 1.0;
+      vec3 heat = mix(vec3(0.30,0.05,0.02), vec3(0.95,0.32,0.10), clamp((tShift - 0.85) / 0.3, 0.0, 1.0)) * (0.35 + 0.35 * uL);
+      vec3 col = 0.45 * heat + vec3(0.02, 0.09, 0.12) * traffic + vec3(0.40, 0.62, 0.72) * w + vec3(0.02, 0.07, 0.11) * got;
+      gl_FragColor = vec4(col, uOut); }`
+}));
+surface.renderOrder = -1; surface.visible = false; scene.add(surface);
 // city directions live in one flat array (a million Vector3 objects would cost tens of MB)
-let cities = null, cityUnit = new Float32Array(0), nCities = 0, hubIdx = [];
+let cities = null, cityR = new Float32Array(0), cityUnit = new Float32Array(0), nCities = 0, hubIdx = [];
 const cityDir = (i, v = new THREE.Vector3()) => v.set(cityUnit[3 * i], cityUnit[3 * i + 1], cityUnit[3 * i + 2]);
 // The backbone: 24 hubs placed at the vertices of a snub cube, the evenly spread arrangement of 24
 // points on a sphere, each beaming to every other hub across the cavity (276 chords). Evenly spread
@@ -379,18 +439,19 @@ const chords = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.Line
 scene.add(chords);
 // hub markers: slowly spinning triangles of fixed screen size, so the backbone reads at any zoom of
 // the star view. The selected hub's triangle grows, fills and pulses.
-const hubUniforms = { uViewH: cityUniforms.uViewH, uFocusAmt: cityUniforms.uFocusAmt, uCamDir: cityUniforms.uCamDir,
+const hubUniforms = { uViewH: cityUniforms.uViewH, uFocusAmt: cityUniforms.uFocusAmt, uCamDir: cityUniforms.uCamDir, uOut: cityUniforms.uOut,
   uExchange: cityUniforms.uExchange, uSpin: { value: 0 }, uSelHub: { value: -1 }, uBlink: { value: 0 }, uRootHub: { value: 0 }, uHubAlpha: { value: 1 } };
 const hubPoints = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: hubUniforms,
-  vertexShader: `attribute float aIdx; uniform float uViewH, uFocusAmt, uSelHub, uRootHub, uHubAlpha; uniform vec3 uCamDir;
+  vertexShader: `attribute float aIdx; uniform float uViewH, uFocusAmt, uSelHub, uRootHub, uHubAlpha, uOut; uniform vec3 uCamDir;
     varying float vA, vSel, vPh, vRoot;
     void main(){ float facing = smoothstep(-0.3, 0.3, dot(normalize(position), uCamDir));
       vSel = abs(aIdx - uSelHub) < 0.5 ? 1.0 : 0.0; vRoot = abs(aIdx - uRootHub) < 0.5 ? 1.0 : 0.0; vPh = aIdx * 0.7;
       vA = max(0.3 + 0.7 * facing, max(vSel, vRoot)) * (1.0 - uFocusAmt) * max(uHubAlpha, vRoot);
+      vA *= mix(1.0, smoothstep(0.0, 0.1, dot(normalize(position), normalize(cameraPosition - position))), uOut);   // hidden on the far side
       gl_PointSize = clamp(uViewH * 0.024, 13.0, 34.0) * (1.0 + 0.7 * vSel + 0.35 * vRoot);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform float uExchange, uSpin, uBlink; varying float vA, vSel, vPh, vRoot;
+  fragmentShader: `uniform float uExchange, uSpin, uBlink, uOut; varying float vA, vSel, vPh, vRoot;
     // signed distance to an equilateral triangle of half side r (negative inside)
     float sdTri(vec2 p, float r){ const float k = 1.7320508; p.x = abs(p.x) - r; p.y = p.y + r / k;
       if (p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0;
@@ -399,8 +460,8 @@ const hubPoints = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderM
       float an = uSpin + vPh, c = cos(an), s = sin(an); q = mat2(c, -s, s, c) * q;
       float d = sdTri(q, 0.36);
       float edge = 1.0 - smoothstep(0.018, 0.05, abs(d));
-      float fill = (1.0 - smoothstep(-0.01, 0.01, d)) * (0.12 + 0.3 * uExchange + vSel * (0.35 + 0.3 * uBlink));
-      float a = (edge * (0.85 + 0.15 * uExchange) + fill) * vA;
+      float fill = (1.0 - smoothstep(-0.01, 0.01, d)) * (0.12 + 0.3 * uExchange * (1.0 - uOut) + vSel * (0.35 + 0.3 * uBlink));
+      float a = (edge * (0.85 + 0.15 * uExchange * (1.0 - uOut)) + fill) * vA;
       if (a < 0.01) discard;
       vec3 col = mix(mix(vec3(0.4, 0.95, 1.0), vec3(1.0, 0.82, 0.36), vRoot), vec3(1.0), 0.55 * vSel);
       gl_FragColor = vec4(col * a, a); }`
@@ -434,15 +495,20 @@ function hubLightTimes(r) {
   return H.map((h) => 2 * 220 * Math.sin(Math.acos(THREE.MathUtils.clamp(h.dot(H[r]), -1, 1)) / 2) / SS.c + 2 * SS.tauHub);
 }
 // begin a superstep at a new root hub and lay out its schedule (days)
-function startSuperstep() {
+function startSuperstep(follows = false) {
+  cityUniforms.uPrevOk.value = follows ? 1 : 0;
+  if (follows) {
+    cityUniforms.uRootP.value.copy(cityUniforms.uRoot.value); cityUniforms.uTgP.value = SS.Tg; cityUniforms.uPeriodP.value = SS.period;
+    for (let k = 0; k < 24; k++) cityUniforms.uHubTP.value[k] = cityUniforms.uHubT.value[k];
+  }
   seed = 1000 + SS.count * 7919; SS.count++;
-  SS.root = Math.floor(rnd() * 24); SS.now = 0;
+  SS.root = Math.floor(rnd() * 24); SS.now = -SS.idle;
   const H = cityUniforms.uHubs.value, lt = hubLightTimes(SS.root);
   SS.hubT.set(lt);
   // Tg: the root has every result and the broadcast leaves; T1: the hubs start sending to the root
   SS.Tg = SS.meshOnly ? Math.PI / SS.omega : SS.bMax;
   SS.T1 = SS.Tg - Math.max(...lt); SS.T2 = SS.Tg; SS.Tend = 2 * SS.Tg;
-  SS.period = SS.Tend + SS.idle;
+  SS.period = SS.Tend + SS.idle;   // from now = -idle to Tend
   cityUniforms.uRoot.value.copy(H[SS.root]); cityUniforms.uMeshOnly.value = SS.meshOnly ? 1 : 0; cityUniforms.uTg.value = SS.Tg;
   for (let k = 0; k < 24; k++) cityUniforms.uHubT.value[k] = lt[k];
   hubUniforms.uRootHub.value = SS.root;
@@ -461,6 +527,33 @@ function startSuperstep() {
   rootPackets.geometry.setAttribute('position', new THREE.Float32BufferAttribute(A, 3));
   rootPackets.geometry.setAttribute('aB', new THREE.Float32BufferAttribute(B, 3));
   rootPackets.geometry.setAttribute('aT', new THREE.Float32BufferAttribute(T, 2));
+  obs.prev = follows ? { b0: obs.b0, Tg: cityUniforms.uTgP.value, period: cityUniforms.uPeriodP.value } : null;
+  obs.b0 = OBS_DIRS.map((d) => { const t = cellTimes(d); return t.b - SS.Tg; }); obs.dir.set(0, 0, 0);
+}
+// The superstep's light curve: the share of cells passing its traffic, over the whole cloud at once and
+// as a distant observer in the camera's direction sees it (weights V(mu), delays (R/c)(1 - mu)).
+const OBS_DIRS = Array.from({ length: 800 }, (_, i) => {
+  const y = 1 - (2 * i + 1) / 800, q = Math.sqrt(1 - y * y), th = i * Math.PI * (3 - Math.sqrt(5));
+  return new THREE.Vector3(Math.cos(th) * q, y, Math.sin(th) * q);
+});
+const visibility = (mu) => { const a = Math.max(Math.abs(mu), 1e-6), e = Math.exp(-TAU / a); return a * (1 - e) * (mu > 0 ? 1 : e); };
+const obs = { b0: [], prev: null, dir: new THREE.Vector3(), cloud: [], seen: [], N: 100 };
+function updateObserved() {
+  const d = cityUniforms.uCamDir.value;
+  if (obs.dir.dot(d) > 0.9995) return;       // same superstep, same direction
+  obs.dir.copy(d);
+  const ramp = (t) => THREE.MathUtils.smoothstep(t, -SS.idle, -0.1);
+  const pulse = (t, b0, Tg) => t <= -SS.idle ? 0 : ramp(t) * (Math.exp(-(((t - Tg + b0) / 0.3) ** 2)) + Math.exp(-(((t - Tg - b0) / 0.3) ** 2)));
+  const at = (i, t) => pulse(t, obs.b0[i], SS.Tg) + (obs.prev && t < 0.6 ? pulse(t + obs.prev.period, obs.prev.b0[i], obs.prev.Tg) : 0);
+  const mus = OBS_DIRS.map((o) => o.dot(d)), V = mus.map(visibility), sum = V.reduce((a, b) => a + b, 0);
+  obs.cloud = []; obs.seen = [];
+  for (let k = 0; k <= obs.N; k++) {
+    const t = (k / obs.N) * SS.period - SS.idle; let c = 0, s = 0;
+    for (let i = 0; i < OBS_DIRS.length; i++) {
+      c += at(i, t); if (mus[i] > 0) s += V[i] * at(i, t - RC_DAYS * (1 - mus[i]));
+    }
+    obs.cloud.push(c / OBS_DIRS.length); obs.seen.push(s / sum);
+  }
 }
 // when a cell's result leaves (g) and the broadcast reaches it (b), as in the city shader
 function cellTimes(d) {
@@ -475,6 +568,7 @@ function ssDays(meshOnly) {
 }
 function ssPhase() {
   const t = SS.now;
+  if (t < 0) return 'idle, cells computing';
   if (SS.meshOnly) return t < SS.Tg ? 'gather: cells to the root over the mesh' : t < SS.Tend ? 'broadcast: root to cells over the mesh' : 'idle, cells computing';
   const lmax = Math.max(...SS.hubT);
   return t < SS.T1 ? 'gather: cells to hubs over the mesh' : t < SS.Tg ? 'gather: hubs to the root hub at light speed'
@@ -484,6 +578,7 @@ function buildCities(n) {
   if (cities) { scene.remove(cities); cities.geometry.dispose(); }
   seed = 777;
   const pos = new Float32Array(n * 3), sd = new Float32Array(n * 4);
+  cityR = new Float32Array(n);
   cityUnit = new Float32Array(n * 3); nCities = n; hubIdx = [];
   const golden = Math.PI * (3 - Math.sqrt(5)), jit = 0.35 * Math.sqrt(4 * Math.PI / n);
   for (let i = 0; i < n; i++) {
@@ -491,7 +586,8 @@ function buildCities(n) {
     let x = Math.cos(th) * r + (rnd() - 0.5) * jit, yy = y + (rnd() - 0.5) * jit, z = Math.sin(th) * r + (rnd() - 0.5) * jit;
     const k = 1 / Math.hypot(x, yy, z); x *= k; yy *= k; z *= k;
     cityUnit[3 * i] = x; cityUnit[3 * i + 1] = yy; cityUnit[3 * i + 2] = z;
-    pos[3 * i] = x * R; pos[3 * i + 1] = yy * R; pos[3 * i + 2] = z * R;
+    const rr = cityR[i] = R * (1 - THICK * rnd());          // cells fill the shell's thickness evenly
+    pos[3 * i] = x * rr; pos[3 * i + 1] = yy * rr; pos[3 * i + 2] = z * rr;
     sd[4 * i] = rnd(); sd[4 * i + 1] = 0.5 + rnd() * 0.9; sd[4 * i + 2] = rnd(); sd[4 * i + 3] = 0;
   }
   // each hub is the cell nearest a snub-cube vertex
@@ -501,7 +597,8 @@ function buildCities(n) {
       const d = cityUnit[3 * i] * h.x + cityUnit[3 * i + 1] * h.y + cityUnit[3 * i + 2] * h.z;
       if (d > bd) { bd = d; best = i; }
     }
-    hubIdx.push(best); sd[4 * best + 3] = 1;
+    hubIdx.push(best); sd[4 * best + 3] = 1; cityR[best] = R;
+    for (let c = 0; c < 3; c++) pos[3 * best + c] = cityUnit[3 * best + c] * R;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -930,11 +1027,11 @@ let synapseCount = 0;
 
 // ---------- focus, picking, camera flights ----------
 const raycaster = new THREE.Raycaster();
-const focus = { dir: new THREE.Vector3(0, 1, 0), active: false };
+const focus = { dir: new THREE.Vector3(0, 1, 0), r: R, active: false };
 let level = -1, levelDirty = false, deepAmt = 0, faceAmt = 0;
-function placeDetail(dir) {
-  focus.dir.copy(dir).normalize(); focus.active = true;
-  detail.position.copy(focus.dir).multiplyScalar(R * 0.999);
+function placeDetail(dir, r) {
+  focus.dir.copy(dir).normalize(); focus.r = r; focus.active = true;
+  detail.position.copy(focus.dir).multiplyScalar(r * 0.999);
   detail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), focus.dir);
   detail.scale.setScalar(DET.scale);
   cityUniforms.uFocusDir.value.copy(focus.dir);
@@ -945,13 +1042,13 @@ function flyTo(target, position, dur = 1.8) {
   controls.enabled = false;
 }
 function cellCameraPose() {
-  const p = focus.dir.clone().multiplyScalar(R), k = DET.M / 6;   // stand back in proportion to the cell's width
+  const p = focus.dir.clone().multiplyScalar(focus.r), k = DET.M / 6;   // stand back in proportion to the cell's width
   const side = new THREE.Vector3().crossVectors(focus.dir, new THREE.Vector3(0.3, 1, 0.2).normalize()).normalize();
   return [p, p.clone().add(focus.dir.clone().multiplyScalar(2.9 * k)).add(side.multiplyScalar(2.3 * k))];
 }
-function diveTo(dir) {
+function diveTo(i) {
   leaveNode();
-  placeDetail(dir);
+  placeDetail(cityDir(i), cityR[i]);
   const [t, p] = cellCameraPose(); flyTo(t, p);
 }
 function hideInstance(i, hidden) {
@@ -1031,14 +1128,24 @@ function upLevel() {
   else if (level === 2) { leaveNode(); const [t, p] = cellCameraPose(); flyTo(t, p, 1.4); }
   else if (level === 1) backOut();
 }
+// the nearest dot under the pointer that is not hidden by the shell in the outside view
+function nearestSeen() {
+  const outside = cityUniforms.uOut.value > 0.5;       // only about one dot in five can be seen from outside, so reach farther
+  raycaster.params.Points.threshold = (outside ? 1.5 : 0.5) * R * Math.sqrt(4 * Math.PI / nCities);
+  const hits = raycaster.intersectObject(cities);
+  if (!outside) return hits.length ? hits[0].index : -1;
+  const h = hits.find(({ index: i }) => {
+    const d = cityDir(i), mu = d.dot(camera.position.clone().addScaledVector(d, -cityR[i]).normalize());
+    return mu > 0 && Math.exp(-TAU * (1 - cityR[i] / R) / THICK / mu) > 0.15;
+  });
+  return h ? h.index : -1;
+}
 function pickCity(clientX, clientY) {
-  if (!cities) return null;
+  if (!cities) return -1;
   const r = canvas.getBoundingClientRect();
   const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObject(cities);
-  // prefer the nearer (camera-facing) side of the shell
-  return hits.length ? cityDir(hits[0].index) : null;
+  return nearestSeen();
 }
 let pickAttempts = 0;
 function pickAt(x, y) {
@@ -1046,7 +1153,7 @@ function pickAt(x, y) {
   const h = pickInNode(x, y);
   if (h) { select(h.kind, selNode, h.j); if (h.kind === 'mind') diveToMind(h.j); else diveToFace(h.j); return; }
   if (level >= 1) { const i = pickNode(x, y); if (i >= 0) { diveToNode(i); return; } }
-  if (level === 0) { const d = pickCity(x, y); if (d) diveTo(d); }
+  if (level === 0) { const d = pickCity(x, y); if (d >= 0) diveTo(d); }
 }
 // ---------- selection: one click or tap picks a cell, hub, node or mind, highlights it and fills the card ----------
 let sel = null;   // { kind: 'city' | 'node' | 'hub', i } or { kind: 'mind' | 'face', i: host node, j: core or face }
@@ -1098,9 +1205,11 @@ function select(kind, i, j = 0) {
     $('infoTitle').textContent = `Cell ${(i + 1).toLocaleString()}`;
     $('infoSub').textContent = `${Math.abs(lat).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'} · ordinary cell`;
     $('infoFacts').innerHTML = fact('Stands for', fmtU(REAL.cells / n, 'cells')) + fact('Minds', fmt(mindSet.total / n))
+      + fact('Depth in shell', `${((1 - cityR[i] / R) * 220).toFixed(1)} of ${(THICK * 220).toFixed(1)} AU`)
+      + fact('Its light getting out', `${(100 * Math.exp(-TAU * (1 - cityR[i] / R) / THICK)).toPrecision(2)}% straight out`)
       + fact('Absorbed power', '', 'cityP') + fact('Computing', '', 'cityOps') + fact('Superstep', '', 'phase');
     $('infoDive').textContent = 'Dive into this cell'; $('infoDive').disabled = false;
-    ring.position.copy(d).multiplyScalar(R * 1.002);
+    ring.position.copy(d).multiplyScalar(cityR[i] * 1.002);
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
     ring.scale.setScalar(cityUniforms.uWorld.value * (hub ? 1.6 : 1));
     nodeHalo.visible = false; coreHalo.visible = false;
@@ -1182,7 +1291,7 @@ $('infoMore').onclick = () => setInfoCollapsed(!infoCollapsed);
 $('infoFacts').addEventListener('click', (e) => { const b = e.target.closest('[data-mind]'); if (b && sel) select('mind', sel.i, +b.dataset.mind); });
 $('infoDive').onclick = () => {
   if (!sel) return;
-  if (sel.kind === 'city') diveTo(cityDir(sel.i)); else if (sel.kind === 'hub') diveTo(cityDir(hubIdx[sel.i]));
+  if (sel.kind === 'city') diveTo(sel.i); else if (sel.kind === 'hub') diveTo(hubIdx[sel.i]);
   else if ((sel.kind === 'mind' || sel.kind === 'face') && level >= 2 && sel.i === selNode) { if (sel.kind === 'mind') diveToMind(sel.j); else diveToFace(sel.j); }
   else diveToNode(sel.i);
 };
@@ -1202,8 +1311,7 @@ function selectAt(x, y) {
     });
     if (bestHub >= 0) { select('hub', bestHub); return; }
     raycaster.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
-    const hits = raycaster.intersectObject(cities);
-    if (hits.length) { select('city', hits[0].index); return; }
+    const seen = nearestSeen(); if (seen >= 0) { select('city', seen); return; }
   }
   clearSel();
 }
@@ -1252,7 +1360,7 @@ $('dive').onclick = () => {
       const s = cityUnit[3 * i] * camDir.x + cityUnit[3 * i + 1] * camDir.y + cityUnit[3 * i + 2] * camDir.z + (Math.random() - 0.5) * 0.08;
       if (s > bd) { bd = s; best = i; }
     }
-    if (best !== null) diveTo(cityDir(best));
+    if (best !== null) diveTo(best);
   } else if (level === 1) {
     // the node nearest the middle of the view, on the camera's side of the cell
     const fwd = controls.target.clone().sub(camera.position).normalize();
@@ -1282,6 +1390,9 @@ $('up').onclick = upLevel;
 
 // ---------- controls ----------
 const setPressed = (on, off) => { on.setAttribute('aria-pressed', 'true'); off.setAttribute('aria-pressed', 'false'); };
+function setView(out) { state.outside = out; setPressed(out ? $('vOut') : $('vCut'), out ? $('vCut') : $('vOut')); $('obsBox').hidden = !out; levelDirty = true; }
+$('vCut').onclick = () => setView(false);
+$('vOut').onclick = () => setView(true);
 $('mPassive').onclick = () => { state.mode = 0; setPressed($('mPassive'), $('mThermo')); updateSwing(); };
 $('mThermo').onclick = () => { state.mode = 1; setPressed($('mThermo'), $('mPassive')); updateSwing(); };
 $('sFollow').onclick = () => { state.sched = 0; setPressed($('sFollow'), $('sSteady')); updateSwing(); };
@@ -1389,6 +1500,21 @@ function drawChart(t) {
   cx.fillText('one Mira cycle', 10, H - 10); cx.fillText('now', W - 50, H - 10);
 }
 
+// ---------- observed superstep chart ----------
+const obsChart = $('obsChart'), ox = obsChart.getContext('2d');
+function drawObserved() {
+  const W = obsChart.width, H = obsChart.height, top = 1.1 * Math.max(0.05, ...obs.cloud, ...obs.seen); ox.clearRect(0, 0, W, H);
+  for (const [c, col, lw] of [[obs.cloud, '#8f93a3', 2], [obs.seen, '#4fd8ff', 3]]) {
+    ox.strokeStyle = col; ox.lineWidth = lw; ox.beginPath();
+    c.forEach((v, k) => { const x = (k / obs.N) * W, y = (H - 30) * (1 - v / top) + 2; k ? ox.lineTo(x, y) : ox.moveTo(x, y); });
+    ox.stroke();
+  }
+  const x = ((SS.now + SS.idle) / SS.period) * W;
+  ox.strokeStyle = 'rgba(232,226,214,0.6)'; ox.lineWidth = 2; ox.beginPath(); ox.moveTo(x, 0); ox.lineTo(x, H - 28); ox.stroke();
+  ox.fillStyle = 'rgba(232,226,214,0.55)'; ox.font = '20px "IBM Plex Mono", monospace';
+  ox.fillText('one superstep', 6, H - 7); const e = `${SS.period.toFixed(1)} d`; ox.fillText(e, W - ox.measureText(e).width - 6, H - 7);
+}
+
 // ---------- resize ----------
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -1414,7 +1540,7 @@ function frame() {
 
   // global superstep: compute, broadcast front, exchange over the hub backbone
   if (!state.paused) SS.now += dt * state.speed * SS.dayPerS;
-  if (SS.now > SS.period && nCities) startSuperstep();
+  if (SS.now > SS.Tend && nCities) startSuperstep(true);
   // bb: packets crossing the cavity; exch: superstep traffic passing the cell in view
   const lmax = Math.max(...SS.hubT);
   const bb = SS.meshOnly ? 0 : SS.now > SS.T1 && SS.now < SS.Tg + lmax ? 1 : 0;
@@ -1424,8 +1550,15 @@ function frame() {
   cityUniforms.uTime.value = t; cityUniforms.uL.value = L; cityUniforms.uMode.value = state.mode; cityUniforms.uSched.value = state.sched;
   cityUniforms.uNow.value = SS.now; cityUniforms.uExchange.value = bb;
   cityUniforms.uCamDir.value.copy(camera.position).normalize();
+  // outside view: fades in over half a second, and back to the cutaway inside the shell or at a cell
+  state.outAmt = THREE.MathUtils.clamp(state.outAmt + (state.outside ? 2 : -2) * Math.min(raw, 0.25), 0, 1);
+  const out = ease(state.outAmt) * (1 - cityUniforms.uFocusAmt.value) * THREE.MathUtils.smoothstep(camera.position.length(), R * 1.01, R * 1.05);
+  cityUniforms.uOut.value = out;
+  surface.visible = out > 0.01;
+  film.material.uniforms.uL.value = L * (1 - out); glow.material.opacity = 1 - out; star.visible = out < 0.99;
+  if (state.outside) { updateObserved(); drawObserved(); }
   // the backbone stays visible in the star view and lights up while hubs exchange
-  const starView = 1 - cityUniforms.uFocusAmt.value;
+  const starView = (1 - cityUniforms.uFocusAmt.value) * (1 - out);
   const bbView = SS.meshOnly ? 0 : starView;
   chords.material.opacity = 0.08 * bbView; rootChords.material.opacity = (0.12 + 0.35 * bb) * bbView;
   chordUniforms.uNow.value = SS.now; chordUniforms.uAlpha.value = bbView;
@@ -1472,7 +1605,8 @@ function frame() {
       ? `<b>One aperture</b> · a 3.1 cm face, 31,000 wavelengths across · each sheet is one bit on its way to the neighbor 963 m away · not to scale`
       : level === 3
       ? `<b>One mind</b> · emulated synapse by synapse · ${NEURONS.toLocaleString()} of 8.6×10<sup>10</sup> neurons drawn, wired at random, not a connectome`
-      : [`<b>Whole shell</b> · 220 AU radius · drag to orbit, ${one} a cell or backbone hub to inspect, ${two} to dive in`,
+      : [state.outside ? `<b>Whole shell from outside</b> · opaque, so the star and the far side are hidden · light from the edge arrives 1.27 d after the center`
+        : `<b>Whole shell, cut away</b> · 220 AU radius · drag to orbit, ${one} a cell or backbone hub to inspect, ${two} to dive in`,
         `<b>One cell</b> · ${REAL.cellKm} km across · truncated octahedron of FCC nodes · ${one} a node to inspect, ${two} to dive in`,
         `<b>One node</b> · 12 apertures, one per neighbor 963 m away · about ${Math.round(mindSet.perNode)} minds inside · ${one} a mind or aperture to inspect, ${two} to dive in`][level];
     $('dive').textContent = ['Dive into a cell', 'Dive into a node', 'Dive into a mind', 'Deepest level'][level];
@@ -1485,7 +1619,8 @@ function frame() {
   if (sel?.kind === 'city') {
     ring.visible = a < 0.98; ring.material.opacity = (0.5 + 0.4 * blink) * (1 - a);
     const n = nCities, d = cityDir(sel.i);
-    const ct = cellTimes(d), now = SS.now;
+    const mu = d.dot(camera.position.clone().addScaledVector(d, -cityR[sel.i]).normalize());
+    const ct = cellTimes(d), now = SS.now - cityUniforms.uOut.value * RC_DAYS * (1 - Math.max(mu, 0));   // as seen, in the outside view
     liveVals.cityP = `${fmtU(L_TOTAL / n * L, 'W')} (${Math.round(100 * L)}%)`;
     liveVals.cityOps = `${fmt(OPS_TOTAL / n * traffic)} bit-op/s`;
     liveVals.phase = now < ct.g - 0.3 ? `gather front ${(ct.g - now).toFixed(1)} d away` : now < ct.g + 0.3 ? 'sending its result'
@@ -1560,7 +1695,7 @@ function frame() {
 }
 
 // read-only handle for debugging from the console
-window.blackCloud = { get level() { return level; }, get flying() { return !!flight; }, get pickAttempts() { return pickAttempts; }, get selection() { return sel && { ...sel }; }, get deep() { return deep && { ...deep }; },
+window.blackCloud = { get observed() { return { cloud: [...obs.cloud], seen: [...obs.seen], dir: obs.dir.toArray() }; }, get out() { return cityUniforms.uOut.value; }, visibility, get level() { return level; }, get flying() { return !!flight; }, get pickAttempts() { return pickAttempts; }, get selection() { return sel && { ...sel }; }, get deep() { return deep && { ...deep }; },
   get superstep() { const { now, period, root, meshOnly, cover, bMax, T1, T2, Tg, Tend } = SS; return { now, period, root, meshOnly, cover, bMax, T1, T2, Tg, Tend }; }, nodes: nodes.length };
 
 resize(); buildCities(+$('quality').value); updateSwing(); updateCounts();
